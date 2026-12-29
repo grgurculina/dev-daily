@@ -17,6 +17,7 @@ A private daily page with software news, world news and developer practice. It r
 | Name | Kind | Purpose |
 | --- | --- | --- |
 | `SITE_PASSWORD` | Secret, required | Encrypts the site and is the password you sign in with. |
+| `COPILOT_TOKEN` | Secret, optional | GitHub Copilot writes 5 new tasks and a lesson each day. A fine-grained personal access token with only the account permission **Copilot Requests**. It uses your Copilot plan's allowance and stops working when the token expires. |
 | `ANTHROPIC_API_KEY` | Secret, optional | Claude writes new tasks, a lesson and a short briefing each day. This is billed to your Anthropic account. |
 | `CLAUDE_MODEL` | Variable, optional | Defaults to `claude-opus-5-6`, which needs 30-day data retention on the Anthropic account. |
 | `SITE_TIME_ZONE` | Variable, optional | Defaults to `Europe/Zagreb`. |
@@ -50,7 +51,7 @@ npm start
 - Feeds, tracked releases and keywords: `generator/sources.ts`
 - Topics and starting interests: `shared/model.ts`
 - Practice library: `content/practice/`. `npm test` runs every SQL, TypeScript and YAML solution.
-- New practice every day: a scheduled Claude task follows `content/WRITING.md` and pushes `content/inbox.json` to a `claude/practice-<date>` branch. The daily workflow checks each item, adds the valid ones to `content/daily.json` and deletes the branch.
+- New practice every day: the `write` job in the daily workflow runs GitHub Copilot with the rules in `content/WRITING.md`. The next job checks each item and adds the valid ones to `content/daily.json`. If Copilot is not available, the library is used.
 - Lessons: `content/lessons.ts`
 - How the daily plan is chosen: `shared/plan.ts`. Warm-up questions: `shared/warmup.ts`
 - Editor suggestions: `src/app/ui/completions.ts`

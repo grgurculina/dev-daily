@@ -21,7 +21,7 @@ Use a different industry for each task: insurance, fintech, medtech, booking, lo
 ## Choosing topics
 
 1. Read `content/daily.json` and the titles and subjects in `content/practice/*.ts` and `content/lessons.ts`. Do not repeat a title or an idea.
-2. Search the web for what matters now: release notes and official blogs for .NET, C#, EF Core, Angular, TypeScript, Node.js, Azure, Terraform and GitHub Actions, what developers discuss this week, and which algorithm techniques and design questions are common in interviews.
+2. Read web pages to find what matters now: release notes and official blogs for .NET, C#, EF Core, Angular, TypeScript, Node.js, Azure, Terraform and GitHub Actions, architecture articles, and which algorithm techniques and design questions are common in interviews. Good starting points: `https://devblogs.microsoft.com/dotnet/`, `https://github.blog/changelog/`, `https://blog.angular.dev/`, `https://devblogs.microsoft.com/typescript/`, `https://www.infoq.com/architecture-design/`. If a page does not open, go on without it.
 3. Check facts about new features in the official documentation before you teach them. Leave out anything you cannot confirm.
 
 Practice sites such as LeetCode show which **techniques** are popular. Never copy or closely rewrite their problems, examples, tests or solutions. Write a new situation, with your own rules and data.
@@ -48,7 +48,6 @@ Write in plain, simple English. Short sentences.
 ## Check
 
 ```bash
-npm ci
 npm run check-inbox
 ```
 
