@@ -3,7 +3,7 @@ import type { Lesson } from './skills.ts';
 /** Types and topic catalogue shared by the generator (Node) and the web app (Angular). */
 export type TopicId =
   | 'dotnet' | 'angular' | 'typescript' | 'node' | 'sql' | 'azure' | 'devops' | 'messaging'
-  | 'ai' | 'testing' | 'security' | 'architecture'
+  | 'ai' | 'testing' | 'security' | 'architecture' | 'languages'
   | 'fintech' | 'insurance' | 'health' | 'travel'
   | 'tech' | 'world' | 'business';
 
@@ -28,6 +28,7 @@ export const TOPICS: readonly Topic[] = [
   { id: 'messaging', label: 'Queues & streaming', group: 'Engineering', weight: 3 },
   { id: 'architecture', label: 'Architecture', group: 'Engineering', weight: 3 },
   { id: 'security', label: 'Security', group: 'Engineering', weight: 3 },
+  { id: 'languages', label: 'Other languages', group: 'Engineering', weight: 3 },
   { id: 'fintech', label: 'Fintech', group: 'Industries', weight: 2 },
   { id: 'insurance', label: 'Insurance', group: 'Industries', weight: 2 },
   { id: 'health', label: 'Medtech', group: 'Industries', weight: 2 },
@@ -57,12 +58,13 @@ export interface StackVersion {
   url: string;
 }
 
-export type Track = 'csharp' | 'sql' | 'typescript' | 'engineering';
+export type Track = 'csharp' | 'sql' | 'typescript' | 'yaml' | 'engineering';
 
 export const TRACKS: Record<Track, string> = {
   csharp: 'C# & .NET',
   sql: 'SQL',
   typescript: 'TypeScript',
+  yaml: 'YAML pipelines',
   engineering: 'Engineering',
 };
 
@@ -83,8 +85,8 @@ export interface Exercise {
   explanation: string;
   /** What a good answer covers, for tasks that cannot be checked automatically. */
   checklist: string[];
-  /** TypeScript track: expressions compared with JSON-encoded expected values. */
-  tests?: { call: string; expected: string }[];
+  /** TypeScript and YAML tracks: expressions compared with JSON-encoded expected values. */
+  tests?: { call: string; expected: string; /** Shown instead of the expression. */ label?: string }[];
   /** SQL track: schema and rows. The answer is compared with the solution's result. */
   setup?: string;
 }

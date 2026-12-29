@@ -34,8 +34,8 @@ function languageFor(track: Track, subject: string, setup: string): Extension {
     const language = StreamLanguage.define(csharp);
     return [language, EXTRA_COMPLETIONS.csharp.map((autocomplete) => language.data.of({ autocomplete }))];
   }
-  if (INFRASTRUCTURE.test(subject)) {
-    const language = StreamLanguage.define(/docker/i.test(subject) ? dockerFile : /terraform/i.test(subject) ? ruby : yaml);
+  if (track === 'yaml' || INFRASTRUCTURE.test(subject)) {
+    const language = StreamLanguage.define(track === 'yaml' ? yaml : /docker/i.test(subject) ? dockerFile : /terraform/i.test(subject) ? ruby : yaml);
     return [language, EXTRA_COMPLETIONS.infrastructure.map((autocomplete) => language.data.of({ autocomplete }))];
   }
   return [

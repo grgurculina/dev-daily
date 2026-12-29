@@ -8,16 +8,19 @@ export const SKILLS = {
   sql: 'SQL',
   typescript: 'TypeScript and Node',
   frontend: 'Angular',
+  yaml: 'YAML pipelines',
   devops: 'Azure, Terraform and CI/CD',
   messaging: 'Messaging',
   ai: 'Applied AI',
   testing: 'Testing',
-  design: 'System design',
+  design: 'Architecture',
+  patterns: 'Design patterns',
 } as const;
 export type SkillId = keyof typeof SKILLS;
 
 /** Rules are checked in order against the subject. */
 const BY_SUBJECT: [RegExp, SkillId][] = [
+  [/pattern/i, 'patterns'],
   [/linq/i, 'linq'],
   [/\bef\b|entity framework/i, 'efcore'],
   [/algorithm|data structure|strings/i, 'algorithms'],
@@ -30,10 +33,10 @@ const BY_SUBJECT: [RegExp, SkillId][] = [
   [/node|typescript/i, 'typescript'],
   [/design|architecture/i, 'design'],
 ];
-const BY_TRACK: Record<Exercise['track'], SkillId> = { csharp: 'csharp', sql: 'sql', typescript: 'typescript', engineering: 'design' };
+const BY_TRACK: Record<Exercise['track'], SkillId> = { csharp: 'csharp', sql: 'sql', typescript: 'typescript', yaml: 'yaml', engineering: 'design' };
 
 export function skillOf(task: Pick<Exercise, 'track' | 'subject'>): SkillId {
-  if (task.track === 'sql') return 'sql';
+  if (task.track === 'sql' || task.track === 'yaml') return task.track;
   return BY_SUBJECT.find(([re]) => re.test(task.subject))?.[1] ?? BY_TRACK[task.track];
 }
 

@@ -2,33 +2,15 @@ import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
 import { TOPICS, type Briefing, type Exercise, type NewsItem } from '../shared/model.ts';
-import { SKILLS, type Lesson, type SkillId } from '../shared/skills.ts';
+import type { Lesson } from '../shared/skills.ts';
 import { verify } from './practice.ts';
+import { LessonSchema, TaskSchema } from './schema.ts';
 
 const MODEL = process.env['CLAUDE_MODEL'] || 'claude-opus-5-6';
 
 export const claudeEnabled = () => Boolean(process.env['ANTHROPIC_API_KEY']);
 
-const PracticeSchema = z.object({
-  tasks: z.array(
-    z.object({
-      track: z.enum(['csharp', 'sql', 'typescript', 'engineering']),
-      subject: z.string(),
-      title: z.string(),
-      difficulty: z.enum(['easy', 'medium', 'hard']),
-      industry: z.string(),
-      minutes: z.number().int(),
-      prompt: z.string(),
-      starter: z.string(),
-      hints: z.array(z.string()),
-      solution: z.string(),
-      explanation: z.string(),
-      checklist: z.array(z.string()),
-      setup: z.string().describe('SQL track only, otherwise empty'),
-      tests: z.array(z.object({ call: z.string(), expected: z.string() })).describe('TypeScript track only, otherwise empty'),
-    }),
-  ),
-});
+const PracticeSchema = z.object({ tasks: z.array(TaskSchema) });
 const BriefingSchema = z.object({
   headline: z.string(),
   points: z.array(z.object({ text: z.string(), why: z.string() })),
@@ -54,17 +36,18 @@ async function ask<T extends z.ZodType>(schema: T, prompt: string): Promise<z.in
 export async function writePractice(date: string, recentTitles: string[], fallback: Exercise[]): Promise<Exercise[]> {
   const { tasks } = await ask(
     PracticeSchema,
-    `Write today's practice for a professional .NET and Angular developer: exactly four tasks, one per track.
+    `Write today's practice for a professional .NET and Angular developer: exactly five tasks, one per track.
 
 Tracks:
 - csharp: modern C#, LINQ, EF Core, ASP.NET Core or async.
 - sql: one SELECT query. "setup" holds CREATE TABLE and INSERT statements for SQLite with 4 to 12 rows including edge cases. The solution must run in SQLite and return at least one row, in a defined order. Prefer syntax that also works in SQL Server, and mention differences in the explanation.
 - typescript: an algorithm or language task. The solution declares a named function or class with no imports or exports. "tests" has 3 to 5 entries: "call" is an expression that uses the solution, and "expected" is its result as JSON.
-- engineering: vary between Angular, Node.js, Azure, Terraform, CI/CD, testing, messaging, system design and applying AI in a business.
+- yaml: write or fix a GitHub Actions or Azure Pipelines file. "tests" has 3 to 6 entries whose "call" is a JavaScript expression that reads the parsed file as \`doc\`. Accept every correct way to write the answer.
+- engineering: vary between architecture, design patterns, Angular, Node.js, Azure, Terraform, testing, messaging and applying AI in a business.
 
 Base each task on a realistic situation at a company, and use a different industry for each: insurance, fintech, medtech, booking, manufacturing, e-commerce or similar. Mix the difficulty. Each should take 8 to 30 minutes.
 
-Write in plain English. "prompt" states exactly what to return and any edge-case rules. "starter" is code to begin from. "explanation" says why the solution is good and names the usual mistake. "checklist" has 3 to 5 points for judging your own answer, and is empty for sql and typescript. Use \`backticks\` for inline code and no other markdown.
+Write in plain English. "prompt" states exactly what to return and any edge-case rules. "starter" is code to begin from. "explanation" says why the solution is good and names the usual mistake. "checklist" has 3 to 5 points for judging your own answer, and is empty for sql, typescript and yaml. Use \`backticks\` for inline code and no other markdown.
 
 Do not repeat these recent tasks:
 ${recentTitles.map((t) => `- ${t}`).join('\n') || '- (none)'}`,
@@ -78,7 +61,7 @@ ${recentTitles.map((t) => `- ${t}`).join('\n') || '- (none)'}`,
         ...found,
         id: `${date}-${found.track}`,
         setup: found.track === 'sql' ? found.setup : undefined,
-        tests: found.track === 'typescript' ? found.tests : undefined,
+        tests: found.track === 'typescript' || found.track === 'yaml' ? found.tests : undefined,
       };
       const problem = await verify(task);
       if (problem) console.warn(`! Generated ${task.track} task rejected: ${problem}`);
@@ -99,18 +82,6 @@ Write a short briefing for a developer who works with ${interests}. "headline" i
 ${JSON.stringify(list)}`,
   );
 }
-
-const LessonSchema = z.object({
-  skill: z.enum(Object.keys(SKILLS) as [SkillId, ...SkillId[]]),
-  title: z.string(),
-  why: z.string(),
-  body: z.string(),
-  code: z.string(),
-  language: z.enum(['csharp', 'sql', 'typescript', 'engineering']),
-  questions: z.array(
-    z.object({ question: z.string(), options: z.array(z.string()), answer: z.number().int(), explanation: z.string() }),
-  ),
-});
 
 /** A ten-minute lesson on something that matters now. */
 export async function writeLesson(date: string, news: NewsItem[], recent: string[]): Promise<Lesson> {

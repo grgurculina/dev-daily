@@ -13,7 +13,7 @@ import { Story } from '../ui/story';
 
 const TOPIC: Record<SkillId, TopicId> = {
   algorithms: 'dotnet', csharp: 'dotnet', linq: 'dotnet', efcore: 'dotnet', sql: 'sql', typescript: 'typescript', frontend: 'angular',
-  devops: 'devops', messaging: 'messaging', ai: 'ai', testing: 'testing', design: 'architecture',
+  devops: 'devops', messaging: 'messaging', ai: 'ai', testing: 'testing', design: 'architecture', patterns: 'architecture', yaml: 'devops',
 };
 
 @Component({
@@ -67,7 +67,7 @@ export class LessonPage {
   private readonly profile = inject(Profile);
   protected readonly skills = SKILLS;
   protected readonly lesson = computed(() => this.coach.lessons().get(this.id()));
-  protected readonly subject = computed(() => (/^(terraform|resource)\b/m.test(this.lesson()?.code ?? '') ? 'Terraform' : this.lesson()?.skill === 'devops' ? 'CI/CD' : ''));
+  protected readonly subject = computed(() => (/^(terraform|resource)\b/m.test(this.lesson()?.code ?? '') ? 'Terraform' : this.lesson()?.language === 'yaml' || this.lesson()?.skill === 'devops' ? 'CI/CD' : ''));
   protected readonly answers = linkedSignal<string, Record<number, number>>({ source: this.id, computation: () => ({}) });
   protected readonly finished = computed(() => Object.keys(this.answers()).length === this.lesson()?.questions.length || Boolean(this.profile.ratedToday(this.id())));
   protected readonly related = computed(() => {

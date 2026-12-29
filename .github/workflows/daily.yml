@@ -32,6 +32,20 @@ jobs:
       - run: npm run typecheck
       - run: npm test
 
+      # The daily writer leaves its tasks on a claude/practice-* branch. Only that one data file is read,
+      # by the code on main, and every item is checked before it is added.
+      - name: Add new practice
+        run: |
+          git ls-remote --heads origin 'refs/heads/claude/practice-*' | cut -f2 | head -n 14 > "$RUNNER_TEMP/inboxes"
+          while read -r ref; do
+            git fetch --quiet --depth 1 origin "$ref"
+            if git show FETCH_HEAD:content/inbox.json > "$RUNNER_TEMP/inbox.json"; then
+              node generator/inbox.ts merge "$RUNNER_TEMP/inbox.json" || echo "::warning::Could not read the tasks on $ref"
+            else
+              echo "::warning::No content/inbox.json on $ref"
+            fi
+          done < "$RUNNER_TEMP/inboxes"
+
       - name: Collect news and practice
         run: npm run generate
         env:
@@ -50,11 +64,15 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add data
+          git add data content/daily.json
           git diff --cached --quiet && exit 0
           git commit -m "Edition $(date -u +'%Y-%m-%d %H:%M') UTC"
           git pull --rebase
           git push
+
+      - name: Remove branches that were read
+        run: |
+          while read -r ref; do git push origin --delete "$ref"; done < "$RUNNER_TEMP/inboxes"
 
       - uses: actions/upload-pages-artifact@v5
         with:

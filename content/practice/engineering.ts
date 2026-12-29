@@ -409,4 +409,80 @@ What would change my mind: if law or contracts require separation for every clin
     explanation: 'Shared is cheap to run and hard to separate later. Separate is easy to restore for one customer and harder to operate 300 times.',
     checklist: ['Matches the choice to customer size', 'More than one layer of protection', 'Tenant does not come from user input', 'Explains rollout across databases'],
   }),
+  eng({
+    id: 'eng-trip-saga', subject: 'Architecture', title: 'Book a flight, hotel and car together', difficulty: 'hard', industry: 'Booking', minutes: 20,
+    prompt: 'A trip needs a flight, a hotel and a car from three services with separate databases. If the car fails, the customer must not keep paying for the other two.\n\nDesign the process. Cover coordination, undoing steps, repeated messages, and what the customer sees while it runs.',
+    starter: 'Steps and owner:\n\nUndo for each step:\n\nRepeated or lost messages:\n\nWhat the customer sees:\n',
+    hints: ['A transaction across three services is not available. Think of a saga.', 'Which step is hardest to undo? Do it last.'],
+    solution: `Steps and owner:
+A Trip service runs an orchestrated saga and saves its state after every step: hold hotel, hold car, buy flight, confirm hotel and car. The flight comes last because it is the hardest to undo.
+
+Undo for each step:
+Each hold has a release command and also expires on its own. If buying the flight fails, release both holds. If a confirmation fails after the flight is bought, retry, then hand over to support with the full state.
+
+Repeated or lost messages:
+Every command carries the trip id and step name as an idempotency key, so a repeat returns the first result. Commands leave through an outbox. A timeout per step moves the saga forward or starts the undo.
+
+What the customer sees:
+"Confirming your trip" with a status that updates, then one clear result. Money is reserved at the start and captured only after everything is confirmed.`,
+    explanation: 'Orchestration keeps the order in one place, which suits a process with money and undo steps. Choreography, where services react to each other’s events, is looser but hard to follow after three or four steps. The usual mistake is to forget that an undo can fail too.',
+    checklist: ['State is saved, so a restart continues the process', 'Every step has an undo or an expiry', 'The hardest step to undo comes last', 'Repeats are safe', 'The customer is never left without an answer'],
+  }),
+  eng({
+    id: 'eng-legacy-wrap', subject: 'Architecture', title: 'Replace a 20-year-old policy system', difficulty: 'hard', industry: 'Insurance', minutes: 20,
+    prompt: 'An insurer wants to replace its old policy system. It has 400 tables, nightly batch jobs and nobody who knows all of it. A complete rewrite has failed once already.\n\nPlan the migration. Name the first piece you would move, how old and new run together, and how you would go back.',
+    starter: 'First piece and why:\n\nRouting and boundary:\n\nData while both run:\n\nProof and way back:\n',
+    hints: ['Look up the strangler fig pattern.', 'The new model should not copy the old column names. What sits between them?'],
+    solution: `First piece and why:
+Quotes. They are read-heavy, create no legal documents, and change often, so the business sees value early and mistakes are cheap.
+
+Routing and boundary:
+A gateway sends one feature at a time to the new service (strangler fig). An anti-corruption layer translates old codes and tables into the new model, and is the only code that knows the old names.
+
+Data while both run:
+Each piece of data has exactly one owner. While the old system owns policies, the new one reads a copy filled by change data capture. Ownership moves per feature. Never write to both from the application.
+
+Proof and way back:
+Run both in parallel and compare results on real traffic before switching. Move 5% of agents first. A gateway setting goes back in minutes. Delete the old part when it has had no traffic for an agreed time.`,
+    explanation: 'Small moves keep the business running and give proof early. The dangerous part is data, not code: two systems that both write the same record will disagree, and then nobody knows which one is right.',
+    checklist: ['The first piece is small and useful', 'Old names do not leak into the new model', 'One owner for each piece of data', 'Results are compared before switching', 'There is a tested way back'],
+  }),
+  eng({
+    id: 'eng-monolith-split', subject: 'Architecture', title: 'Do we need microservices?', difficulty: 'medium', industry: 'E-commerce', minutes: 15,
+    prompt: 'A team of nine runs one .NET application. Releases happen every two weeks because changes in checkout break the warehouse screens. A manager proposes twelve microservices.\n\nWrite your recommendation: what the real problem is, what you would do first, and when you would split out a service.',
+    starter: 'The real problem:\n\nRecommendation:\n\nWhen to split a service:\n\nCosts to be honest about:\n',
+    hints: ['Would a network call between checkout and warehouse remove the coupling?', 'Conway’s law: how many teams are there?'],
+    solution: `The real problem:
+Hidden coupling and slow releases, not the single deployment. Checkout and warehouse share tables and classes, and there are too few tests to release with confidence.
+
+Recommendation:
+A modular monolith. Give each area its own project and database schema, allow calls only through a small public interface or in-process events, and enforce this with architecture tests in the pipeline. Add automated tests and release daily behind feature flags.
+
+When to split a service:
+When a module needs its own scaling, release rhythm, security boundary or team, and its interface has been stable for some months. Warehouse import is the likely first one.
+
+Costs to be honest about:
+Nine people would run twelve pipelines, twelve sets of alerts and calls that can fail. Joins become API calls, and transactions become sagas.`,
+    explanation: 'Splitting coupled code gives a distributed monolith: the same coupling plus network failures. Clear modules fix the cause and are also the preparation needed if you split later.',
+    checklist: ['Names coupling as the cause', 'Boundaries are enforced by tools, not only agreed', 'Gives measurable reasons to split', 'Compares running costs with team size'],
+  }),
+  eng({
+    id: 'eng-webhooks', subject: 'Architecture', title: 'Receive payment webhooks safely', difficulty: 'medium', industry: 'Fintech', minutes: 15,
+    prompt: 'A payment provider calls your endpoint when a payment succeeds, fails or is refunded. It retries for three days, sometimes sends the same event twice, and does not promise the order.\n\nDesign the endpoint and the processing behind it.',
+    starter: 'Endpoint:\n\nDuplicates and order:\n\nProcessing and failures:\n\nMissed events:\n',
+    hints: ['How long should the provider wait for your answer?', 'What if `refunded` arrives before `succeeded`?'],
+    solution: `Endpoint:
+Check the signature over the raw body and reject old timestamps. Save the event, return 200 at once, and do nothing else in the request.
+
+Duplicates and order:
+A unique index on the provider’s event id makes a second insert harmless. For order, do not trust arrival: treat the event as a hint and read the payment’s current state from the provider, or apply it only if its version is newer.
+
+Processing and failures:
+A worker handles saved events, with retries and growing delays, then a dead-letter list with an alert. The state change and any outgoing message are saved in one transaction (outbox).
+
+Missed events:
+A daily job compares yesterday’s payments with the provider’s report and repairs differences. Webhooks are fast but never the only source of truth.`,
+    explanation: 'Slow work inside the request leads to timeouts, which cause retries and more duplicates. The unique index is safer than checking first and then inserting, because two copies can arrive at the same moment.',
+    checklist: ['The signature is checked on the raw body', 'Answers fast and works later', 'Duplicates are stopped by the database', 'Order is not assumed', 'Differences are found and repaired'],
+  }),
 ];

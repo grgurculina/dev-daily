@@ -16,7 +16,7 @@ test('every exercise can be judged', () => {
   for (const e of all) assert.ok(e.tests?.length || e.setup || e.checklist.length >= 3, e.id);
 });
 
-for (const e of all.filter((x) => x.track === 'sql' || x.track === 'typescript')) {
+for (const e of all.filter((x) => x.setup || x.tests)) {
   test(`solution passes: ${e.id}`, async () => assert.equal(await verify(e), null));
 }
 
@@ -34,7 +34,7 @@ test('generated code cannot read files or the environment', async () => {
 
 test('consecutive days give different tasks', () => {
   const [a, b] = ['2026-12-31', '2027-01-01'].map((d) => pickFromLibrary(d).map((e) => e.id));
-  assert.equal(a.length, 4);
+  assert.equal(a.length, 5);
   assert.ok(a.every((id, i) => id !== b[i]));
 });
 

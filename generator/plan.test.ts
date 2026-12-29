@@ -32,7 +32,8 @@ test('90 days of plans fit in an hour, and results shape them', () => {
   const seen = new Set<string>();
   for (let day = 0; day < 90; day++, date = addDays(date, 1)) {
     const { items } = plan(date, log);
-    assert.deepEqual(items.map((i) => i.kind), ['warmup', 'lesson', 'task', 'task', 'task']);
+    assert.deepEqual(items.map((i) => i.kind), ['warmup', 'lesson', ...Array(items.length - 2).fill('task')]);
+    assert.ok(items.length === 5 || items.length === 6);
     const minutes = items.reduce((sum, i) => sum + i.minutes, 0);
     assert.ok(minutes >= 40 && minutes <= 65, `${date}: ${minutes} minutes`);
     for (const item of items.slice(1)) {
@@ -40,6 +41,10 @@ test('90 days of plans fit in an hour, and results shape them', () => {
       const skill = item.kind === 'lesson' ? lessonById.get(item.id)!.skill : skillOf(byId.get(item.id)!);
       log.push({ id: item.id, skill, date, rating: skill === 'sql' ? 'hard' : 'easy' });
     }
+  }
+  for (const [track, least] of [['yaml', 12], ['typescript', 60], ['engineering', 60]] as const) {
+    const used = log.filter((e) => byId.get(e.id)?.track === track).length;
+    assert.ok(used >= least, `${track} only ${used} times`);
   }
   assert.ok(seen.size >= tasks.length * 0.8, `only ${seen.size} different items`);
   const count = (s: SkillId) => log.filter((e) => e.skill === s).length;

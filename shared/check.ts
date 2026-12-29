@@ -1,12 +1,21 @@
 /** Answer checking used by the browser and by the generator, so both always agree. */
+import { transform } from 'sucrase';
+import { parse } from 'yaml';
 import type { Exercise } from './model.ts';
 
-export interface TestResult { call: string; expected: string; actual: string; ok: boolean }
+export interface TestResult { label?: string; call: string; expected: string; actual: string; ok: boolean }
+
+/** Turns an answer into JavaScript for its tests. YAML answers are read as `doc`, with its text as `source`. */
+export function compile(track: Exercise['track'], answer: string): string {
+  if (track !== 'yaml') return transform(answer, { transforms: ['typescript'] }).code;
+  const doc: unknown = parse(answer, { merge: true, maxAliasCount: 50 });
+  return `const source = ${JSON.stringify(answer)};\nconst doc = ${JSON.stringify(doc ?? null)};`;
+}
 
 /** Builds a script body that runs the answer against its tests and returns TestResult[]. */
 export function testProgram(javascript: string, tests: NonNullable<Exercise['tests']>): string {
   const cases = tests
-    .map((t) => `{ call: ${JSON.stringify(t.call)}, expected: ${JSON.stringify(t.expected)}, run: () => (${t.call}) }`)
+    .map((t) => `{ label: ${JSON.stringify(t.label)}, call: ${JSON.stringify(t.call)}, expected: ${JSON.stringify(t.expected)}, run: () => (${t.call}) }`)
     .join(',\n');
   return `${javascript}
 ;return (async () => {
@@ -18,7 +27,7 @@ export function testProgram(javascript: string, tests: NonNullable<Exercise['tes
     let actual;
     try { actual = text(await t.run()); } catch (e) { actual = 'Error: ' + (e && e.message || e); }
     const expected = text(JSON.parse(t.expected));
-    results.push({ call: t.call, expected, actual, ok: actual === expected });
+    results.push({ label: t.label, call: t.call, expected, actual, ok: actual === expected });
   }
   return results;
 })();`;

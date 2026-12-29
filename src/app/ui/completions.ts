@@ -79,7 +79,9 @@ const typescript = source(
 const infrastructure = completeFromList([
   ...words('keyword', 'resource data variable output module provider terraform backend locals moved import lifecycle prevent_destroy depends_on for_each count identity type name location tags source version required_providers'),
   ...words('type', 'azurerm_resource_group azurerm_service_plan azurerm_linux_web_app azurerm_key_vault azurerm_role_assignment azurerm_mssql_server azurerm_mssql_database azurerm_storage_account azurerm_servicebus_namespace azurerm_container_app azurerm_user_assigned_identity SystemAssigned UserAssigned'),
-  ...words('keyword', 'on push pull_request schedule workflow_dispatch branches jobs steps uses with run env needs if permissions environment concurrency runs-on ubuntu-latest secrets vars strategy matrix'),
+  ...words('keyword', 'on push pull_request schedule workflow_dispatch branches jobs steps uses with run env needs if permissions environment concurrency runs-on ubuntu-latest secrets vars strategy matrix fail-fast include exclude services ports options timeout-minutes working-directory outputs cancel-in-progress contents id-token defaults'),
+  ...words('keyword', 'trigger stages stage jobs job deployment dependsOn condition pool vmImage script task inputs publish artifact template parameters runOnce deploy displayName'),
+  ...words('function', 'actions/checkout@v7 actions/setup-node@v7 actions/setup-dotnet@v5 azure/login@v2 actions/cache actions/upload-artifact'),
   ...words('keyword', 'FROM AS WORKDIR COPY RUN ENV EXPOSE USER ENTRYPOINT CMD ARG HEALTHCHECK'),
 ]);
 

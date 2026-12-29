@@ -1,6 +1,6 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import type { Exercise } from '../../../shared/model';
-import { buildPlan, type PlanItem } from '../../../shared/plan';
+import { addDays, buildPlan, type PlanItem } from '../../../shared/plan';
 import type { Lesson } from '../../../shared/skills';
 import { Profile, localDate } from './profile';
 import { Vault } from './vault';
@@ -50,8 +50,8 @@ export class Coach {
   readonly dueCount = computed(() => [...this.profile.reviews().values()].filter((r) => r.due <= this.today()).length);
 
   constructor() {
-    void Promise.all([import('../../../content/practice/index'), import('../../../content/lessons')]).then(([practice, lessons]) =>
-      this.library.set({ tasks: Object.values(practice.LIBRARY).flat(), lessons: lessons.LESSONS }),
+    void Promise.all([import('../../../content/practice/index'), import('../../../content/lessons'), import('../../../content/daily')]).then(([practice, lessons, daily]) =>
+      this.library.set({ tasks: [...Object.values(practice.LIBRARY).flat(), ...daily.DAILY.tasks], lessons: [...lessons.LESSONS, ...daily.DAILY.lessons] }),
     );
     document.addEventListener('visibilitychange', () => this.today.set(localDate()));
     // Make one plan a day and keep it, so that finishing a task does not change the rest.
@@ -71,8 +71,8 @@ export class Coach {
   }
 
   private makePlan(date: string): void {
-    const latest = this.vault.latest();
-    const written = latest?.date === date ? [...(latest.practice ?? []).filter((t) => t.id.startsWith(date)).map((t) => t.id), latest.lesson?.id ?? ''] : [];
+    // Ids written for a day start with its date. New ones stay first choice for a few days.
+    const written = [...this.tasks().keys(), ...this.lessons().keys()].filter((id) => /^\d{4}-/.test(id) && id.slice(0, 10) > addDays(date, -4));
     this.profile.setPlan(
       buildPlan({ date, tasks: [...this.tasks().values()], lessons: [...this.lessons().values()], log: this.profile.log(), fresh: new Set(written) }),
     );

@@ -45,6 +45,8 @@ import { RichText } from '../ui/rich-text';
           @if (!prose()) { <p class="note">Suggestions appear as you type. Press Tab to accept one, or Escape then Tab to leave the editor.</p> }
           @if (t.track === 'typescript') { <p class="note">Checks run the code. They do not report type errors.</p> }
 
+          @if (t.track === 'yaml') { <p class="note">Checks read the structure of your file. They do not run the pipeline.</p> }
+
           <div role="status">
             @if (result(); as r) {
               @if (r.kind === 'error') { <p class="verdict bad">{{ r.message }}</p> }
@@ -55,8 +57,8 @@ import { RichText } from '../ui/rich-text';
             @if (r.kind === 'tests') {
               <ul class="tests">
                 @for (test of r.tests; track $index) {
-                  <li [class.bad]="!test.ok"><code>{{ test.call }}</code>
-                    <span>{{ test.ok ? 'Passed' : 'Expected ' + test.expected + ', got ' + test.actual }}</span></li>
+                  <li [class.bad]="!test.ok">@if (test.label) { <app-rich-text [text]="test.label" /> } @else { <code>{{ test.call }}</code> }
+                    <span>{{ test.ok ? 'Passed' : test.label ? 'Missing or different' : 'Expected ' + test.expected + ', got ' + test.actual }}</span></li>
                 }
               </ul>
             }
@@ -108,7 +110,7 @@ export class TaskPage {
 
   protected readonly task = computed(() => this.coach.task(this.id()));
   protected readonly skill = computed(() => skillOf(this.task()!));
-  protected readonly canRun = computed(() => this.task()?.track === 'sql' || this.task()?.track === 'typescript');
+  protected readonly canRun = computed(() => Boolean(this.task()?.setup || this.task()?.tests?.length));
   /** Design answers start with headings such as "Data:", not code. */
   protected readonly prose = computed(() => /^[A-Z][^\n{(]*:\n/.test(this.task()?.starter ?? ''));
   protected readonly answer = computed(() => this.profile.draft(this.id()) ?? this.task()?.starter ?? '');

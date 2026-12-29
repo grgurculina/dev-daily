@@ -79,7 +79,7 @@ export function buildPlan({ date, tasks, lessons, log, fresh = new Set() }: Plan
       reason = 'Extra practice';
     } else if (seen) {
       const weak = seen.rating === 'missed' || seen.rating === 'hard';
-      value += weak ? 4 : 2;
+      value += weak ? 9 : 2;
       reason = weak ? 'Again, because it was hard last time' : 'Review, so that you remember it';
     } else {
       value += 2;
@@ -91,20 +91,29 @@ export function buildPlan({ date, tasks, lessons, log, fresh = new Set() }: Plan
     return { id, skill, minutes, value, reason };
   };
 
-  const best = (track: (t: Exercise) => boolean) =>
-    tasks.filter(track).map((t) => rate(t.id, skillOf(t), t.minutes));
-  const slots = [
-    best((t) => t.track === 'typescript'),
+  const best = (track: (t: Exercise) => boolean) => {
+    // The two best of each length, so that every length can be combined to fit the hour.
+    const lengths = new Map<number, number>();
+    return tasks.filter(track).map((t) => rate(t.id, skillOf(t), t.minutes)).sort((a, b) => b.value - a.value).filter(({ minutes }) => {
+      lengths.set(minutes, (lengths.get(minutes) ?? 0) + 1);
+      return lengths.get(minutes)! <= 2;
+    });
+  };
+  const evenDay = Math.floor(Date.parse(date) / 86_400_000) % 2 === 0;
+  const slots: (Candidate | null)[][] = [
+    best((t) => t.track === 'typescript' && skillOf(t) === 'algorithms'),
     best((t) => t.track === 'csharp' || t.track === 'sql'),
+    // YAML one day, the TypeScript language the next. Left out when a long task needs the time.
+    [null, ...best((t) => (evenDay ? t.track === 'yaml' : t.track === 'typescript' && skillOf(t) !== 'algorithms'))],
     best((t) => t.track === 'engineering'),
   ].filter((slot) => slot.length);
 
-  // Best three together that fit in the 45 minutes left after the warm-up and lesson.
-  const combos = slots.reduce<Candidate[][]>((all, slot) => all.flatMap((c) => slot.map((x) => [...c, x])), [[]]);
+  // Best tasks together that fit in the time left after the warm-up and lesson.
+  const combos = slots.reduce<Candidate[][]>((all, slot) => all.flatMap((c) => slot.map((x) => (x ? [...c, x] : c))), [[]]);
   const worth = (c: Candidate[]) => {
     const minutes = c.reduce((sum, x) => sum + x.minutes, 0);
     const repeats = c.length - new Set(c.map((x) => x.skill)).size;
-    return c.reduce((sum, x) => sum + x.value, 0) - Math.max(0, minutes - 45) * 1.5 - Math.max(0, minutes - 50) * 100 - Math.max(0, 38 - minutes) * 0.1 - repeats;
+    return c.reduce((sum, x) => sum + x.value, 0) - Math.max(0, minutes - 45) - Math.max(0, minutes - 50) * 100 - Math.max(0, 40 - minutes) * 0.1 - repeats;
   };
   const chosen = combos.reduce((a, b) => (worth(b) > worth(a) ? b : a));
 

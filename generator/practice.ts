@@ -1,8 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import initSqlJs from 'sql.js';
-import { transform } from 'sucrase';
 import { LIBRARY } from '../content/practice/index.ts';
-import { checkSql, testProgram, type SqlEngine, type TestResult } from '../shared/check.ts';
+import { checkSql, compile, testProgram, type SqlEngine, type TestResult } from '../shared/check.ts';
 import type { Exercise, Track } from '../shared/model.ts';
 
 /** One task per track. Each day moves every track one step, so nothing repeats until a track is used up. */
@@ -24,9 +23,9 @@ export async function verify(task: Exercise): Promise<string | null> {
       const { expected } = checkSql(await engine, task, task.solution);
       return expected.values.length ? null : 'the solution returns no rows';
     }
-    if (task.track === 'typescript') {
+    if (task.track === 'typescript' || task.track === 'yaml') {
       if (!task.tests?.length) return 'no tests';
-      const js = transform(task.solution, { transforms: ['typescript'] }).code;
+      const js = compile(task.track, task.solution);
       const script = `const results = await (new Function(${JSON.stringify(testProgram(js, task.tests))}))();
 process.stdout.write(JSON.stringify(results));`;
       // Separate process with no environment, files or child processes, as the code may be generated.

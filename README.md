@@ -2,9 +2,9 @@
 
 A private daily page with software news, world news and developer practice. It runs entirely on GitHub: Actions builds a new edition twice a day and Pages hosts it.
 
-- **News** from about 40 feeds, ranked by your interests. It learns from what you open, save and hide.
-- **Latest versions** of .NET, Angular, TypeScript, Node.js, Terraform, Kafka and others.
-- **Practice**: a plan of about one hour each day: a 5-minute warm-up test, a short lesson with a quiz, a LeetCode-style task, a C#, LINQ, EF Core or SQL task, and a situation from an industry such as insurance or fintech. SQL and TypeScript answers are checked in the browser. The editor suggests code as you type.
+- **News** from about 50 feeds, ranked by your interests. It learns from what you open, save and hide.
+- **Latest versions** of .NET, Angular, TypeScript, Node.js, Python, Rust, Kotlin, Terraform, Kafka and others.
+- **Practice**: a plan of about one hour each day: a 5-minute warm-up test, a short lesson with a quiz, a LeetCode-style task, a C#, LINQ, EF Core or SQL task, a short YAML pipeline or TypeScript drill, and an architecture, design or project situation from an industry such as insurance or fintech. SQL, TypeScript and YAML answers are checked in the browser. The editor suggests code as you type.
 - **Follow-up**: you rate each task. Hard ones come back within days, easy ones after weeks, and weak skills appear more often.
 
 ## Set up
@@ -49,7 +49,8 @@ npm start
 
 - Feeds, tracked releases and keywords: `generator/sources.ts`
 - Topics and starting interests: `shared/model.ts`
-- Practice library: `content/practice/`. `npm test` runs every SQL and TypeScript solution.
+- Practice library: `content/practice/`. `npm test` runs every SQL, TypeScript and YAML solution.
+- New practice every day: a scheduled Claude task follows `content/WRITING.md` and pushes `content/inbox.json` to a `claude/practice-<date>` branch. The daily workflow checks each item, adds the valid ones to `content/daily.json` and deletes the branch.
 - Lessons: `content/lessons.ts`
 - How the daily plan is chosen: `shared/plan.ts`. Warm-up questions: `shared/warmup.ts`
 - Editor suggestions: `src/app/ui/completions.ts`

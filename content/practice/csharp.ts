@@ -463,4 +463,78 @@ app.MapPut("/care-plans/{id:int}", async (int id, UpdateCarePlan body, AppDb db,
     explanation: 'The key line sets `OriginalValue`. Without it, EF compares with the version it read a moment ago, so the check nearly always passes.',
     checklist: ['Uses `rowversion`', 'The client sends back the version it loaded', 'Sets the original value', 'Returns 409 with a useful message'],
   }),
+  cs({
+    id: 'cs-strategy', subject: 'Design patterns', title: 'Replace a growing switch', difficulty: 'medium', industry: 'Insurance', minutes: 12,
+    prompt: 'Premiums are calculated in one `switch` on product type, and every new product changes that file. Redesign it with the strategy pattern: one class for each product, found through dependency injection.\n\nShow the interface, two products, the calculator and the registration. An unknown product must give a clear error.',
+    starter: `public decimal Calculate(Policy policy) => policy.Product switch
+{
+    "motor" => policy.Value * 0.04m + (policy.DriverAge < 25 ? 200 : 0),
+    "home"  => policy.Value * 0.002m,
+    _ => 0
+};`,
+    hints: ['Each strategy can say which product it handles.', 'Dependency injection can give you every registered `IEnumerable<IPremiumRule>`.'],
+    solution: `public interface IPremiumRule
+{
+    string Product { get; }
+    decimal Calculate(Policy policy);
+}
+
+public sealed class MotorRule : IPremiumRule
+{
+    public string Product => "motor";
+    public decimal Calculate(Policy p) => p.Value * 0.04m + (p.DriverAge < 25 ? 200 : 0);
+}
+
+public sealed class HomeRule : IPremiumRule
+{
+    public string Product => "home";
+    public decimal Calculate(Policy p) => p.Value * 0.002m;
+}
+
+public sealed class PremiumCalculator(IEnumerable<IPremiumRule> rules)
+{
+    private readonly Dictionary<string, IPremiumRule> _rules = rules.ToDictionary(r => r.Product);
+
+    public decimal Calculate(Policy policy) =>
+        _rules.TryGetValue(policy.Product, out var rule)
+            ? rule.Calculate(policy)
+            : throw new NotSupportedException($"No premium rule for '{policy.Product}'.");
+}
+
+services.AddSingleton<IPremiumRule, MotorRule>();
+services.AddSingleton<IPremiumRule, HomeRule>();
+services.AddSingleton<PremiumCalculator>();`,
+    explanation: 'New products become new files with their own tests. `ToDictionary` also fails at once if two rules claim the same product. For two short cases that never change, the original switch is better: a pattern has to pay for its extra types.',
+    checklist: ['Each product can be tested alone', 'Adding a product does not change the calculator', 'An unknown product fails instead of returning 0', 'You can say when a switch would be better'],
+  }),
+  cs({
+    id: 'cs-decorator', subject: 'Design patterns', title: 'Add caching without touching the client', difficulty: 'medium', industry: 'Fintech', minutes: 12,
+    prompt: '`IRateClient` calls a slow exchange-rate service. Add a 5-minute cache with the decorator pattern, without changing `HttpRateClient` or any code that uses the interface.\n\nShow the decorator and how to register it with only the built-in container.',
+    starter: `public interface IRateClient
+{
+    Task<decimal> GetAsync(string pair, CancellationToken ct);
+}
+
+public sealed class HttpRateClient(HttpClient http) : IRateClient { /* exists */ }`,
+    hints: ['The decorator implements the same interface and also receives one.', 'Register the inner client as its own type, then build the decorator in a factory.'],
+    solution: `public sealed class CachedRateClient(IRateClient inner, HybridCache cache) : IRateClient
+{
+    private static readonly HybridCacheEntryOptions Options = new() { Expiration = TimeSpan.FromMinutes(5) };
+
+    public async Task<decimal> GetAsync(string pair, CancellationToken ct) =>
+        await cache.GetOrCreateAsync(
+            $"rate:{pair}",
+            async token => await inner.GetAsync(pair, token),
+            Options,
+            cancellationToken: ct);
+}
+
+services.AddHybridCache();
+services.AddHttpClient<HttpRateClient>();
+services.AddTransient<IRateClient>(sp => new CachedRateClient(
+    sp.GetRequiredService<HttpRateClient>(),
+    sp.GetRequiredService<HybridCache>()));`,
+    explanation: '`HybridCache` lets one caller load a missing key while the others wait, which a simple `IMemoryCache` check does not. If the decorator asked the container for `IRateClient`, it would request itself forever.',
+    checklist: ['Same interface, and the original class is unchanged', 'The cache key includes the currency pair', 'Many callers at once cause one request', 'The registration does not resolve itself'],
+  }),
 ];

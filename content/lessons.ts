@@ -375,4 +375,50 @@ Scores
       ['What does an open circuit do?', ['Fails at once without calling the service', 'Sends more calls', 'Restarts the service'], 0, 'It protects both sides while the service recovers.'],
     ],
   }),
+  {
+    id: 'learn-pattern-choice', skill: 'patterns', title: 'Choosing a design pattern', language: 'csharp',
+    why: 'Patterns are common in interviews and reviews, but knowing when not to use one is what makes code easy to change.',
+    body: 'Start from the change you expect, not from the pattern. If the same `switch` grows every month, use a strategy. If you want to add caching, logging or retries around something, use a decorator. If an object behaves differently in each status, use a state machine.\n\nDependency injection already gives you several patterns. Registering many implementations of one interface is a strategy list, and a factory delegate replaces most factory classes.\n\nA pattern costs extra types and jumps between files. With one implementation and no planned second one, a plain method is the better design.',
+    code: `// Strategy: the varying part has a name and a test of its own.
+public interface IFeeRule { bool AppliesTo(Payment p); decimal Fee(Payment p); }
+
+public sealed class CardFee : IFeeRule
+{
+    public bool AppliesTo(Payment p) => p.Method == "card";
+    public decimal Fee(Payment p) => Math.Max(0.25m, p.Amount * 0.014m);
+}
+
+public sealed class FeeCalculator(IEnumerable<IFeeRule> rules)
+{
+    public decimal Total(Payment p) => rules.Where(r => r.AppliesTo(p)).Sum(r => r.Fee(p));
+}`,
+    questions: [
+      { question: 'You must add retries to an HTTP client without changing it. Which pattern fits?', options: ['Strategy', 'Singleton', 'Decorator'], answer: 2, explanation: 'A decorator has the same interface and adds behaviour around the original.' },
+      { question: 'What is the best sign that a strategy is worth it?', options: ['The class is longer than 100 lines', 'The same branch keeps getting new cases', 'The project uses dependency injection'], answer: 1, explanation: 'A strategy pays off when the varying part really varies.' },
+      { question: 'One interface has one implementation and none is planned. What do you do?', options: ['Keep it simple and use the class', 'Add a factory', 'Add an abstract base class'], answer: 0, explanation: 'Extra types without variation only add reading work. An interface can come later, for example for a test boundary.' },
+    ],
+  },
+  {
+    id: 'learn-yaml-traps', skill: 'yaml', title: 'YAML traps in pipelines', language: 'yaml',
+    why: 'Most pipeline mistakes are not about the tool. They come from how YAML reads your text.',
+    body: 'YAML guesses types. `10.0` becomes the number 10, and `yes` or `on` are true in older parsers. Put quotes around versions, country codes and anything that only looks like a number.\n\nFor scripts, `|` keeps the line breaks and `>` joins lines with spaces. Use `|` for several commands, and `>-` for one long command.\n\nNever put user text such as a pull request title directly into `run` with `${{ }}`. It is pasted in before the shell starts, so a title can contain commands. Pass it through `env` instead.',
+    code: `jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0"     # without quotes: 10
+      - run: |                       # several commands
+          dotnet build
+          dotnet test --no-build
+      - run: echo "$TITLE"           # safe: read as data
+        env:
+          TITLE: \${{ github.event.pull_request.title }}`,
+    questions: [
+      { question: 'What does `version: 3.10` contain after parsing?', options: ['The number 3.1', 'The text 3.10', 'An error'], answer: 0, explanation: 'It is read as a number, and the last zero disappears.' },
+      { question: 'Which style suits three separate shell commands?', options: ['`>-`', '`|`', 'Double quotes'], answer: 1, explanation: '`|` keeps every line break, so each command stays on its own line.' },
+      { question: 'Why pass a pull request title through `env`?', options: ['It is faster', 'Titles can be too long', 'The shell then treats it as data, not as code'], answer: 2, explanation: 'Direct `${{ }}` text becomes part of the script, which allows command injection.' },
+    ],
+  },
 ];

@@ -514,4 +514,176 @@ function isBalanced(text: string): boolean {
       ['bestProfit([])', 0],
     ],
   }),
+  ts({
+    id: 'ts-typed-pick', subject: 'Type system', title: 'A type-safe pick', difficulty: 'easy', industry: 'Medtech', minutes: 8,
+    prompt: 'Write `pick(source, keys)` that returns a new object with only the given keys, for example to remove patient details before logging.\n\nWrong key names must be compile errors, and the result type must contain only the chosen keys. Skip keys that are missing at runtime.',
+    starter: 'function pick(source: any, keys: any): any {\n  \n}',
+    hints: ['Use two type parameters: one for the object and one for its keys.', '`K extends keyof T` and `Pick<T, K>` do the work.'],
+    solution: `function pick<T extends object, K extends keyof T>(source: T, keys: readonly K[]): Pick<T, K> {
+  const result = {} as Pick<T, K>;
+  for (const key of keys) if (key in source) result[key] = source[key];
+  return result;
+}`,
+    explanation: 'The compiler infers `K` as the exact names you pass, so the result type is precise. The usual mistake is `keys: (keyof T)[]`, which accepts the right names but loses which ones were chosen.',
+    tests: [
+      ["pick({ id: 7, name: 'Ana', ward: 'B' }, ['id', 'ward'])", {"id":7,"ward":"B"}],
+      ["pick({ id: 7 }, [])", {}],
+      ["pick({ id: 7 }, ['id', 'missing'])", {"id":7}],
+    ],
+  }),
+  ts({
+    id: 'ts-type-guard', subject: 'Type system', title: 'Trust nothing from the API', difficulty: 'medium', industry: 'Fintech', minutes: 10,
+    prompt: 'A partner sends payments as `unknown` JSON. Write the type guard `isPayment(value)`. A payment has a non-empty string `id`, a finite number `amount` above 0, and a `currency` of `EUR`, `USD` or `GBP`.\n\nThen write `validPayments(value)`, which returns the valid items of an array, or an empty array for anything else.',
+    starter: `interface Payment { id: string; amount: number; currency: 'EUR' | 'USD' | 'GBP' }
+
+function isPayment(value: unknown): boolean {
+  return false;
+}
+
+function validPayments(value: unknown): Payment[] {
+  return [];
+}`,
+    hints: ['The return type `value is Payment` lets `filter` narrow the array.', '`typeof null` is `"object"`.'],
+    solution: `interface Payment { id: string; amount: number; currency: 'EUR' | 'USD' | 'GBP' }
+const CURRENCIES: readonly unknown[] = ['EUR', 'USD', 'GBP'];
+
+function isPayment(value: unknown): value is Payment {
+  if (typeof value !== 'object' || value === null) return false;
+  const { id, amount, currency } = value as Record<string, unknown>;
+  return typeof id === 'string' && id !== ''
+    && typeof amount === 'number' && Number.isFinite(amount) && amount > 0
+    && CURRENCIES.includes(currency);
+}
+
+function validPayments(value: unknown): Payment[] {
+  return Array.isArray(value) ? value.filter(isPayment) : [];
+}`,
+    explanation: 'Types vanish at runtime, so `as Payment` checks nothing. A guard checks once at the edge, and the rest of the code can rely on the type. For large shapes, use a schema library instead of writing guards by hand.',
+    tests: [
+      ["isPayment({ id: 'p1', amount: 10, currency: 'EUR' })", true],
+      ['isPayment(null)', false],
+      ["isPayment({ id: 'p1', amount: NaN, currency: 'EUR' })", false],
+      ["isPayment({ id: '', amount: 5, currency: 'EUR' })", false],
+      ["validPayments([{ id: 'a', amount: 1, currency: 'USD' }, { id: 'b', amount: '1', currency: 'USD' }, 3]).map((p) => p.id)", ["a"]],
+      ["validPayments('oops')", []],
+    ],
+  }),
+  ts({
+    id: 'ts-result-type', subject: 'Type system', title: 'Errors as values', difficulty: 'medium', industry: 'Insurance', minutes: 10,
+    prompt: 'Define `Result<T>` as either `{ ok: true, value }` or `{ ok: false, error }`. Write `parseAge(text)`, which accepts whole numbers from 18 to 100, and `map(result, fn)`, which changes the value and passes errors through.\n\nErrors are `Not a number` and `Out of range`. Text such as `42abc`, `4.5` or an empty string is not a number.',
+    starter: `type Result<T> = unknown;
+
+function parseAge(text: string): Result<number> {
+  
+}
+
+function map(result: any, fn: any): any {
+  
+}`,
+    hints: ['Use a union of two object types with `ok` as the discriminant.', '`parseInt` accepts `42abc`. A regular expression does not.'],
+    solution: `type Result<T> = { ok: true; value: T } | { ok: false; error: string };
+
+function parseAge(text: string): Result<number> {
+  if (!/^\\d+$/.test(text.trim())) return { ok: false, error: 'Not a number' };
+  const value = Number(text);
+  return value >= 18 && value <= 100 ? { ok: true, value } : { ok: false, error: 'Out of range' };
+}
+
+function map<T, U>(result: Result<T>, fn: (value: T) => U): Result<U> {
+  return result.ok ? { ok: true, value: fn(result.value) } : result;
+}`,
+    explanation: 'The compiler does not let you read `value` before checking `ok`, so an expected failure cannot be forgotten. Keep exceptions for bugs and broken infrastructure.',
+    tests: [
+      ["parseAge('42')", {"ok":true,"value":42}],
+      ["parseAge('42abc')", {"ok":false,"error":"Not a number"}],
+      ["parseAge('')", {"ok":false,"error":"Not a number"}],
+      ["parseAge('17')", {"ok":false,"error":"Out of range"}],
+      ["map(parseAge('20'), (n) => n * 2)", {"ok":true,"value":40}],
+      ["map(parseAge('x'), (n) => n * 2)", {"ok":false,"error":"Not a number"}],
+    ],
+  }),
+  ts({
+    id: 'ts-typed-events', subject: 'Type system', title: 'A typed event bus', difficulty: 'hard', industry: 'Booking', minutes: 10,
+    prompt: 'Write the class `EventBus<Events>`, where `Events` maps names to payload types. `on(name, handler)` returns a function that unsubscribes, and `emit(name, payload)` calls the handlers in order.\n\nA handler that unsubscribes while an event is being sent must not make another handler miss it.',
+    starter: `interface BookingEvents { booked: { id: number }; cancelled: { id: number; reason: string } }
+
+class EventBus<Events> {
+  
+}`,
+    hints: ['Give each method its own type parameter: `K extends keyof Events`.', 'Loop over a copy of the handlers.'],
+    solution: `interface BookingEvents { booked: { id: number }; cancelled: { id: number; reason: string } }
+
+class EventBus<Events> {
+  private readonly handlers: { [K in keyof Events]?: Set<(payload: Events[K]) => void> } = {};
+
+  on<K extends keyof Events>(name: K, handler: (payload: Events[K]) => void): () => void {
+    const set = (this.handlers[name] ??= new Set());
+    set.add(handler);
+    return () => { set.delete(handler); };
+  }
+
+  emit<K extends keyof Events>(name: K, payload: Events[K]): void {
+    for (const handler of [...(this.handlers[name] ?? [])]) handler(payload);
+  }
+}`,
+    explanation: 'The type parameter ties the name to its payload, so `emit("booked", { reason: "x" })` does not compile. Returning the unsubscribe function is easier to use correctly than an `off` method that needs the same function reference.',
+    tests: [
+      ["(() => { const b = new EventBus(); const seen = []; b.on('booked', (e) => seen.push(e.id)); b.emit('booked', { id: 1 }); b.emit('cancelled', { id: 2, reason: 'x' }); return seen; })()", [1]],
+      ["(() => { const b = new EventBus(); let n = 0; const off = b.on('booked', () => n++); b.emit('booked', { id: 1 }); off(); b.emit('booked', { id: 2 }); return n; })()", 1],
+      ["(() => { const b = new EventBus(); const seen = []; const off = b.on('booked', () => { seen.push('a'); off(); }); b.on('booked', () => seen.push('b')); b.emit('booked', { id: 1 }); b.emit('booked', { id: 1 }); return seen; })()", ["a","b","b"]],
+    ],
+  }),
+  ts({
+    id: 'ts-memoize', subject: 'Async', title: 'Cache a slow lookup', difficulty: 'medium', industry: 'E-commerce', minutes: 10,
+    prompt: 'Write `memoizeAsync(load)`, which returns a function that takes a string key. Several calls for the same key while it is loading must share one request, and later calls use the cached value.\n\nA failed load must not be cached.',
+    starter: 'function memoizeAsync(load: any): any {\n  \n}',
+    hints: ['Cache the promise, not the value.', 'Remove the entry when the promise rejects.'],
+    solution: `function memoizeAsync<T>(load: (key: string) => Promise<T>): (key: string) => Promise<T> {
+  const cache = new Map<string, Promise<T>>();
+  return (key) => {
+    const cached = cache.get(key);
+    if (cached) return cached;
+    const pending = load(key).catch((error: unknown) => {
+      cache.delete(key);
+      throw error;
+    });
+    cache.set(key, pending);
+    return pending;
+  };
+}`,
+    explanation: 'Caching the promise prevents a stampede, where many callers start the same request at once. Caching a rejected promise is the usual bug: one short outage then breaks that key until a restart.',
+    tests: [
+      ["(async () => { let n = 0; const f = memoizeAsync(async (k) => { n++; return k + '!'; }); const r = await Promise.all([f('a'), f('a')]); await f('a'); return [r, n]; })()", [["a!","a!"],1]],
+      ["(async () => { let n = 0; const f = memoizeAsync(async () => { if (++n === 1) throw new Error('down'); return 'ok'; }); try { await f('a'); } catch {} return [await f('a'), n]; })()", ["ok",2]],
+      ["(async () => { let n = 0; const f = memoizeAsync(async (k) => { n++; return k; }); await f('a'); await f('b'); return n; })()", 2],
+    ],
+  }),
+  ts({
+    id: 'ts-exhaustive', subject: 'Type system', title: 'Let the compiler find missing cases', difficulty: 'easy', industry: 'Insurance', minutes: 8,
+    prompt: 'A claim is `submitted`, `approved` or `paid`. Write `label(status)` that returns `Waiting for review`, `Approved` and `Paid out`.\n\nAdding a new status later must cause a compile error. At runtime an unknown status throws `Unknown status: x`.',
+    starter: `type Status = 'submitted' | 'approved' | 'paid';
+
+function label(status: Status): string {
+  
+}`,
+    hints: ['After every case is handled, the type of `status` is `never`.'],
+    solution: `type Status = 'submitted' | 'approved' | 'paid';
+
+function label(status: Status): string {
+  switch (status) {
+    case 'submitted': return 'Waiting for review';
+    case 'approved': return 'Approved';
+    case 'paid': return 'Paid out';
+    default: {
+      const missing: never = status;
+      throw new Error(\`Unknown status: \${missing}\`);
+    }
+  }
+}`,
+    explanation: 'A new status is not assignable to `never`, so every switch that needs changing shows up at build time. A `default` that returns a generic label hides exactly that. `Record<Status, string>` is a good alternative for plain lookups.',
+    tests: [
+      ["['submitted', 'approved', 'paid'].map(label)", ["Waiting for review","Approved","Paid out"]],
+      ["(() => { try { return label('lost'); } catch (e) { return e.message; } })()", "Unknown status: lost"],
+    ],
+  }),
 ];
