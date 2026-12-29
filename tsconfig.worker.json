@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "lib": ["ES2024", "webworker"], "types": ["sql.js"] },
+  "include": ["src/**/*.worker.ts", "src/sql-js.d.ts"]
+}

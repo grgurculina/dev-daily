@@ -1,0 +1,337 @@
+import type { Exercise } from '../../shared/model.ts';
+
+const cs = (e: Omit<Exercise, 'track'>): Exercise => ({ ...e, track: 'csharp' });
+
+export const CSHARP_TASKS: Exercise[] = [
+  cs({
+    id: 'cs-expiring-policies', subject: 'LINQ', title: 'Policies about to expire', difficulty: 'easy', industry: 'Insurance', minutes: 10,
+    prompt: 'Agents need a renewal list. From `policies`, take active ones that end within the next 30 days, including today and day 30. Group them by agent, and return each agent with their policy count and total premium, highest premium first.',
+    starter: `record Policy(string Number, string Agent, bool IsActive, DateOnly EndsOn, decimal Premium);
+record RenewalSummary(string Agent, int Count, decimal Premium);
+
+static List<RenewalSummary> Renewals(IEnumerable<Policy> policies, DateOnly today)
+{
+    // your code
+}`,
+    hints: ['Calculate the last date before the query.', '`GroupBy` followed by `Select` gives one result per agent.'],
+    solution: `static List<RenewalSummary> Renewals(IEnumerable<Policy> policies, DateOnly today)
+{
+    var last = today.AddDays(30);
+    return policies
+        .Where(p => p.IsActive && p.EndsOn >= today && p.EndsOn <= last)
+        .GroupBy(p => p.Agent)
+        .Select(g => new RenewalSummary(g.Key, g.Count(), g.Sum(p => p.Premium)))
+        .OrderByDescending(s => s.Premium)
+        .ToList();
+}`,
+    explanation: 'Passing `today` in makes the method testable. In an app, get it from `TimeProvider`.',
+    checklist: ['Both ends of the date range are included', 'Filters before grouping', 'Does not call `DateTime.Now` inside', 'Uses `decimal` for money'],
+  }),
+  cs({
+    id: 'cs-n-plus-one', subject: 'EF Core', title: 'Fix an N+1 query', difficulty: 'medium', industry: 'Booking', minutes: 15,
+    prompt: 'This endpoint sends one query for the bookings, then one more for every booking. Rewrite it so that it sends a single query and reads only the columns it needs.',
+    starter: `var bookings = await db.Bookings
+    .Where(b => b.StartsOn >= from)
+    .ToListAsync(ct);
+
+var result = new List<BookingRow>();
+foreach (var b in bookings)
+{
+    var guest = await db.Guests.FindAsync([b.GuestId], ct);
+    var paid = await db.Payments.Where(p => p.BookingId == b.Id).SumAsync(p => p.Amount, ct);
+    result.Add(new BookingRow(b.Id, guest!.Name, b.Total - paid));
+}`,
+    hints: ['Move the work into a `Select` before `ToListAsync`.', 'Navigation properties can be used inside the projection.'],
+    solution: `var result = await db.Bookings
+    .Where(b => b.StartsOn >= from)
+    .Select(b => new BookingRow(
+        b.Id,
+        b.Guest.Name,
+        b.Total - b.Payments.Sum(p => p.Amount)))
+    .ToListAsync(ct);`,
+    explanation: 'A projection needs neither `Include` nor `AsNoTracking`, since EF Core only tracks entities. With 200 bookings, the original sends 401 queries.',
+    checklist: ['Exactly one database round trip', 'Projects to a DTO instead of loading entities', 'Passes the cancellation token'],
+  }),
+  cs({
+    id: 'cs-idempotent-payment', subject: 'ASP.NET Core', title: 'Make a payment endpoint idempotent', difficulty: 'hard', industry: 'Fintech', minutes: 25,
+    prompt: 'A mobile app retries `POST /payments` when the network drops, and customers get charged twice. Design the endpoint so that the same `Idempotency-Key` header never charges twice, even when two requests arrive at the same moment.',
+    starter: `app.MapPost("/payments", async (
+    [FromHeader(Name = "Idempotency-Key")] string key,
+    PaymentRequest request, AppDb db, IPaymentGateway gateway, CancellationToken ct) =>
+{
+    // your code
+});`,
+    hints: ['Checking and then inserting has a race. What can the database guarantee?', 'Record the attempt before calling the gateway.'],
+    solution: `app.MapPost("/payments", async (
+    [FromHeader(Name = "Idempotency-Key")] string key,
+    PaymentRequest request, AppDb db, IPaymentGateway gateway, CancellationToken ct) =>
+{
+    // Unique index on Payment.IdempotencyKey
+    var payment = new Payment(key, request.Amount, PaymentStatus.Pending);
+    db.Payments.Add(payment);
+    try
+    {
+        await db.SaveChangesAsync(ct);
+    }
+    catch (DbUpdateException ex) when (ex.IsUniqueViolation()) // your helper: SQL Server 2601 / 2627
+    {
+        db.ChangeTracker.Clear();
+        var existing = await db.Payments.SingleAsync(p => p.IdempotencyKey == key, ct);
+        if (existing.Amount != request.Amount) return Results.UnprocessableEntity();
+        return existing.Status == PaymentStatus.Pending
+            ? Results.Conflict("Payment is still being processed")
+            : Results.Ok(existing.ToResponse());
+    }
+
+    // The gateway gets the same key, so a retry there is safe too.
+    // Do not cancel after this point: the charge may already have happened.
+    var charge = await gateway.ChargeAsync(key, request.Amount, CancellationToken.None);
+    payment.Complete(charge.Id, charge.Succeeded);
+    await db.SaveChangesAsync(CancellationToken.None);
+    return Results.Ok(payment.ToResponse());
+});`,
+    explanation: 'The unique index settles the race. If the process dies after the charge, the row stays `Pending`, so a background job must ask the gateway what happened.',
+    checklist: ['A unique constraint decides the race, not an `if`', 'The attempt is saved before the external call', 'A reused key with different data is rejected', 'There is a plan for payments stuck in `Pending`'],
+  }),
+  cs({
+    id: 'cs-async-pitfalls', subject: 'Async', title: 'Find four async mistakes', difficulty: 'medium', industry: 'General', minutes: 12,
+    prompt: 'This service freezes under load, and sometimes an error takes the whole process down. Find four problems and rewrite it.',
+    starter: `public class ReportService(IHttpClientFactory factory, IMailer mailer)
+{
+    public string GetReport(int id)
+    {
+        var client = new HttpClient();
+        return client.GetStringAsync($"https://reports/{id}").Result;
+    }
+
+    public async void SendAll(List<int> ids)
+    {
+        ids.ForEach(async id => await mailer.SendAsync(GetReport(id)));
+    }
+}`,
+    hints: ['What does `.Result` do to a thread pool thread?', 'Who sees an exception thrown in an `async void` method?'],
+    solution: `public class ReportService(IHttpClientFactory factory, IMailer mailer)
+{
+    public async Task<string> GetReportAsync(int id, CancellationToken ct)
+    {
+        var client = factory.CreateClient("reports");
+        return await client.GetStringAsync($"https://reports/{id}", ct);
+    }
+
+    public Task SendAllAsync(IEnumerable<int> ids, CancellationToken ct) =>
+        Parallel.ForEachAsync(ids,
+            new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct },
+            async (id, token) => await mailer.SendAsync(await GetReportAsync(id, token), token));
+}`,
+    explanation: 'The four problems: `.Result` blocks threads and starves the pool, `async void` exceptions crash the process, `List.ForEach` with an async lambda is also `async void`, and a new `HttpClient` per call exhausts sockets.',
+    checklist: ['No `.Result` or `.Wait()`', 'No `async void`, including lambdas', 'Uses `IHttpClientFactory`', 'Parallel work has a limit', 'Accepts a cancellation token'],
+  }),
+  cs({
+    id: 'cs-premium-rules', subject: 'Pattern matching', title: 'Premium rules with a switch expression', difficulty: 'easy', industry: 'Insurance', minutes: 12,
+    prompt: 'Calculate a motor premium factor. Under 25 with any accident: 2.0. Under 25: 1.5. Three or more accidents: 1.8. Age 65 or over: 1.2. Everyone else: 1.0. The first matching rule wins.\n\nUse one switch expression.',
+    starter: `record Driver(int Age, int Accidents);
+
+static decimal Factor(Driver driver) =>
+    // your code`,
+    hints: ['Property patterns can use `<` and `>=`.', 'Order the arms from most to least specific.'],
+    solution: `static decimal Factor(Driver driver) => driver switch
+{
+    { Age: < 25, Accidents: > 0 } => 2.0m,
+    { Age: < 25 }                 => 1.5m,
+    { Accidents: >= 3 }           => 1.8m,
+    { Age: >= 65 }                => 1.2m,
+    _                             => 1.0m,
+};`,
+    explanation: 'The code reads like the rule sheet, so a business analyst can check it. The compiler reports an arm that can never be reached.',
+    checklist: ['Rule order matches the text', 'Uses `decimal` literals', 'Boundaries at 25, 65 and 3 are right'],
+  }),
+  cs({
+    id: 'cs-outbox', subject: 'Messaging', title: 'Do not lose events: the outbox', difficulty: 'hard', industry: 'E-commerce', minutes: 25,
+    prompt: 'This code saves an order, then publishes an event. If the process stops in between, the warehouse never hears about the order. Redesign it with an outbox, and describe the background publisher.',
+    starter: `db.Orders.Add(order);
+await db.SaveChangesAsync(ct);
+await bus.PublishAsync(new OrderPlaced(order.Id), ct);`,
+    hints: ['Which two writes must succeed or fail together?', 'The publisher may send a message twice. Who deals with that?'],
+    solution: `// Same transaction: both rows are saved, or neither is.
+db.Orders.Add(order);
+db.Outbox.Add(OutboxMessage.From(new OrderPlaced(order.Id)));
+await db.SaveChangesAsync(ct);
+
+// Runs in a BackgroundService
+async Task PublishBatchAsync(CancellationToken ct)
+{
+    var batch = await db.Outbox
+        .Where(m => m.SentAt == null)
+        .OrderBy(m => m.Id)
+        .Take(50)
+        .ToListAsync(ct);
+
+    foreach (var message in batch)
+    {
+        await bus.PublishAsync(message.ToEvent(), messageId: message.Id, ct);
+        message.SentAt = clock.GetUtcNow();
+        await db.SaveChangesAsync(ct);
+    }
+}`,
+    explanation: 'The outbox gives at-least-once delivery. A crash between publishing and saving `SentAt` sends the event again, so consumers must ignore message ids they have seen. MassTransit includes a ready-made outbox for EF Core.',
+    checklist: ['Order and event are saved in one transaction', 'Consumers handle duplicates', 'Says what happens with several publisher instances', 'Old rows are cleaned up'],
+  }),
+  cs({
+    id: 'cs-top-products', subject: 'LINQ', title: 'Best seller in each category', difficulty: 'medium', industry: 'E-commerce', minutes: 12,
+    prompt: 'From order lines, find the product with the highest revenue in each category. On a tie, choose the first name alphabetically. Return the category, product and revenue, ordered by category.',
+    starter: `record Line(string Category, string Product, int Quantity, decimal Price);
+record Best(string Category, string Product, decimal Revenue);
+
+static List<Best> BestSellers(IEnumerable<Line> lines)
+{
+    // your code
+}`,
+    hints: ['Group by category and product together first.', 'Then group those totals by category.'],
+    solution: `static List<Best> BestSellers(IEnumerable<Line> lines) =>
+    lines
+        .GroupBy(l => (l.Category, l.Product))
+        .Select(g => new Best(g.Key.Category, g.Key.Product, g.Sum(l => l.Quantity * l.Price)))
+        .GroupBy(b => b.Category)
+        .Select(g => g
+            .OrderByDescending(b => b.Revenue)
+            .ThenBy(b => b.Product, StringComparer.Ordinal)
+            .First())
+        .OrderBy(b => b.Category, StringComparer.Ordinal)
+        .ToList();`,
+    explanation: 'Two groupings are needed: one to total each product, one to compare them. `MaxBy` is shorter, but it does not make the tie rule visible.',
+    checklist: ['Totals revenue across several lines of one product', 'The tie rule is explicit', 'Result order is defined'],
+  }),
+  cs({
+    id: 'cs-channel', subject: 'Concurrency', title: 'Buffer sensor data with a channel', difficulty: 'hard', industry: 'Manufacturing', minutes: 25,
+    prompt: 'Machines send thousands of readings per second, and saving each one is too slow. Use a bounded `Channel<Reading>` with one consumer that saves batches of up to 500, or whatever has arrived after one second.\n\nDecide what happens when the buffer is full.',
+    starter: `public sealed class ReadingWriter(IReadingStore store) : BackgroundService
+{
+    public ValueTask EnqueueAsync(Reading reading, CancellationToken ct) =>
+        throw new NotImplementedException();
+
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        throw new NotImplementedException();
+}`,
+    hints: ['`BoundedChannelFullMode.Wait` makes producers slow down.', 'A linked token with `CancelAfter` limits how long you collect.'],
+    solution: `public sealed class ReadingWriter(IReadingStore store) : BackgroundService
+{
+    private readonly Channel<Reading> _channel = Channel.CreateBounded<Reading>(
+        new BoundedChannelOptions(10_000) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
+
+    public ValueTask EnqueueAsync(Reading reading, CancellationToken ct) =>
+        _channel.Writer.WriteAsync(reading, ct);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        var batch = new List<Reading>(500);
+        while (await _channel.Reader.WaitToReadAsync(CancellationToken.None))
+        {
+            using var window = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+            try
+            {
+                while (batch.Count < 500)
+                    batch.Add(await _channel.Reader.ReadAsync(window.Token));
+            }
+            catch (OperationCanceledException) { /* the second is over */ }
+            catch (ChannelClosedException) { /* save what is left */ }
+
+            await store.SaveAsync(batch, CancellationToken.None);
+            batch.Clear();
+        }
+    }
+
+    public override async Task StopAsync(CancellationToken ct)
+    {
+        _channel.Writer.TryComplete(); // the loop drains the channel, then ends
+        await (ExecuteTask ?? Task.CompletedTask).WaitAsync(ct);
+        await base.StopAsync(ct);
+    }
+}`,
+    explanation: '`Wait` gives backpressure. `DropOldest` suits live gauges where only the newest value matters. An unbounded channel just moves the problem into memory.',
+    checklist: ['The channel is bounded and the full mode is a decision', 'A small batch is still saved after a second', 'Shutdown saves what is left', 'Failed saves have a plan'],
+  }),
+  cs({
+    id: 'cs-test-discount', subject: 'Testing', title: 'Test code that depends on time', difficulty: 'medium', industry: 'Booking', minutes: 15,
+    prompt: 'A last-minute discount of 20% applies when a trip starts in less than 48 hours. The code uses `DateTime.UtcNow`, so nobody can test the boundary. Make it testable and write the xUnit tests that matter.',
+    starter: `public class PriceService
+{
+    public decimal Price(decimal basePrice, DateTimeOffset startsAt)
+    {
+        if (startsAt - DateTime.UtcNow < TimeSpan.FromHours(48))
+            return basePrice * 0.8m;
+        return basePrice;
+    }
+}`,
+    hints: ['.NET has `TimeProvider`, and a `FakeTimeProvider` for tests.', 'What price should a trip that has already started have?'],
+    solution: `public class PriceService(TimeProvider clock)
+{
+    public decimal Price(decimal basePrice, DateTimeOffset startsAt)
+    {
+        var left = startsAt - clock.GetUtcNow();
+        if (left < TimeSpan.Zero)
+            throw new ArgumentException("The trip has already started.", nameof(startsAt));
+        return left < TimeSpan.FromHours(48) ? basePrice * 0.8m : basePrice;
+    }
+}
+
+public class PriceServiceTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 7, 1, 12, 0, 0, TimeSpan.Zero);
+    private readonly PriceService _service = new(new FakeTimeProvider(Now));
+
+    [Theory]
+    [InlineData(0, 80)]
+    [InlineData(47, 80)]
+    [InlineData(48, 100)]
+    [InlineData(72, 100)]
+    public void Applies_discount_under_48_hours(int hours, int expected) =>
+        Assert.Equal(expected, _service.Price(100m, Now.AddHours(hours)));
+
+    [Fact]
+    public void Rejects_a_trip_that_has_started() =>
+        Assert.Throws<ArgumentException>(() => _service.Price(100m, Now.AddMinutes(-1)));
+}`,
+    explanation: 'Testing exactly 48 hours is the point, because `<` and `<=` look the same everywhere else. The original also gave a discount for trips in the past.',
+    checklist: ['Time is injected', 'Tests the exact boundary', 'Handles trips in the past', 'Test names describe behaviour'],
+  }),
+  cs({
+    id: 'cs-specification', subject: 'EF Core', title: 'Search with optional filters', difficulty: 'medium', industry: 'Medtech', minutes: 15,
+    prompt: 'Build a patient search with optional filters for last name prefix, clinic and minimum age, plus paging. Only filters that are set should appear in the SQL. Return the page and the total count.',
+    starter: `record PatientFilter(string? LastName, int? ClinicId, int? MinAge, int Page = 1, int Size = 20);
+
+static async Task<(List<PatientRow> Rows, int Total)> SearchAsync(
+    AppDb db, PatientFilter filter, DateOnly today, CancellationToken ct)
+{
+    // your code
+}`,
+    hints: ['`IQueryable` can be built step by step.', 'Turn the minimum age into a latest birth date, so an index can be used.'],
+    solution: `static async Task<(List<PatientRow> Rows, int Total)> SearchAsync(
+    AppDb db, PatientFilter filter, DateOnly today, CancellationToken ct)
+{
+    IQueryable<Patient> query = db.Patients;
+
+    if (!string.IsNullOrWhiteSpace(filter.LastName))
+        query = query.Where(p => p.LastName.StartsWith(filter.LastName));
+    if (filter.ClinicId is { } clinicId)
+        query = query.Where(p => p.ClinicId == clinicId);
+    if (filter.MinAge is { } age)
+    {
+        var bornBy = today.AddYears(-age);
+        query = query.Where(p => p.BornOn <= bornBy);
+    }
+
+    var total = await query.CountAsync(ct);
+    var size = Math.Clamp(filter.Size, 1, 100);
+    var rows = await query
+        .OrderBy(p => p.LastName).ThenBy(p => p.Id)
+        .Skip((Math.Max(filter.Page, 1) - 1) * size)
+        .Take(size)
+        .Select(p => new PatientRow(p.Id, p.LastName, p.BornOn))
+        .ToListAsync(ct);
+
+    return (rows, total);
+}`,
+    explanation: 'Sorting by name alone is not stable, so rows can repeat or vanish between pages. Adding `Id` fixes that. In medical systems, also record who searched for whom.',
+    checklist: ['Unset filters are left out of the SQL', 'Order is unique', 'Page size has a maximum', 'The age filter does not calculate on the column'],
+  }),
+];

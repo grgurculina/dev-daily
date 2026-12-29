@@ -1,0 +1,49 @@
+{
+  "name": "dev-daily",
+  "version": "0.0.0",
+  "scripts": {
+    "start": "ng serve",
+    "build": "ng build --base-href ./",
+    "test": "node --test generator/",
+    "typecheck": "tsc -p tsconfig.generator.json",
+    "generate": "node --env-file-if-exists=.env generator/generate.ts"
+  },
+  "private": true,
+  "packageManager": "npm@11.20.0",
+  "dependencies": {
+    "@angular/common": "^22.3.0",
+    "@angular/compiler": "^22.3.0",
+    "@angular/core": "^22.3.0",
+    "@angular/forms": "^22.3.0",
+    "@angular/platform-browser": "^22.3.0",
+    "@angular/router": "^22.3.0",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/lang-sql": "^6.10.0",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/legacy-modes": "^6.5.5",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.5",
+    "@fontsource-variable/jetbrains-mono": "^6.0.1",
+    "@fontsource-variable/schibsted-grotesk": "^6.0.1",
+    "@lezer/highlight": "^1.2.5",
+    "codemirror": "^6.0.2",
+    "rxjs": "~7.8.0",
+    "sql.js": "^1.17.0",
+    "sucrase": "^3.35.1",
+    "tslib": "^2.3.0"
+  },
+  "devDependencies": {
+    "@angular/build": "^22.3.2",
+    "@angular/cli": "^22.3.2",
+    "@angular/compiler-cli": "^22.3.0",
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@types/node": "^26.6.12",
+    "@types/sql.js": "^1.16.1",
+    "fast-xml-parser": "^5.12.2",
+    "prettier": "^3.8.1",
+    "typescript": "~6.0.2",
+    "zod": "^4.6.7"
+  },
+  "type": "module"
+}

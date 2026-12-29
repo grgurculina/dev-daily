@@ -1,0 +1,317 @@
+import type { Exercise } from '../../shared/model.ts';
+
+const eng = (e: Omit<Exercise, 'track'>): Exercise => ({ ...e, track: 'engineering' });
+
+export const ENGINEERING_TASKS: Exercise[] = [
+  eng({
+    id: 'eng-angular-signals', subject: 'Angular', title: 'Filter a list with signals', difficulty: 'easy', industry: 'Insurance', minutes: 15,
+    prompt: 'Build a claims list component with a search box and an "open only" checkbox. The visible list and the open count must update on their own. Use `signal`, `computed` and the built-in `@for` and `@if`.',
+    starter: `interface Claim { id: number; customer: string; open: boolean; }
+
+@Component({
+  selector: 'app-claims',
+  template: \`<!-- your template -->\`,
+})
+export class Claims {
+  readonly claims = input.required<Claim[]>();
+  // your code
+}`,
+    hints: ['Keep only what the user types as state. Calculate the rest.', '`@for` needs `track`, and has an `@empty` block.'],
+    solution: `@Component({
+  selector: 'app-claims',
+  template: \`
+    <label>Search <input #q type="search" [value]="search()" (input)="search.set(q.value)" /></label>
+    <label><input #o type="checkbox" [checked]="openOnly()" (change)="openOnly.set(o.checked)" /> Open only</label>
+    <p>{{ openCount() }} open</p>
+    <ul>
+      @for (claim of visible(); track claim.id) {
+        <li>{{ claim.customer }}</li>
+      } @empty {
+        <li>No claims match.</li>
+      }
+    </ul>
+  \`,
+})
+export class Claims {
+  readonly claims = input.required<Claim[]>();
+  protected readonly search = signal('');
+  protected readonly openOnly = signal(false);
+  protected readonly openCount = computed(() => this.claims().filter((c) => c.open).length);
+  protected readonly visible = computed(() => {
+    const text = this.search().trim().toLowerCase();
+    return this.claims().filter(
+      (c) => (!this.openOnly() || c.open) && c.customer.toLowerCase().includes(text),
+    );
+  });
+}`,
+    explanation: 'Copying filtered data into a second signal with `effect` is the common mistake. `computed` cannot get out of sync, and only recalculates when something it reads has changed.',
+    checklist: ['Derived values use `computed`, not `effect`', 'Tracks by id', 'Shows an empty state', 'Inputs have labels'],
+  }),
+  eng({
+    id: 'eng-terraform-app', subject: 'Terraform', title: 'An App Service without passwords', difficulty: 'medium', industry: 'Fintech', minutes: 25,
+    prompt: 'Write Terraform for an Azure Linux web app that reads secrets from Key Vault with no password stored anywhere. Name the resources you need and show how the app gets access.',
+    starter: `resource "azurerm_linux_web_app" "api" {
+  name                = "app-payments-\${var.environment}"
+  resource_group_name = azurerm_resource_group.main.name
+  location            = azurerm_resource_group.main.location
+  service_plan_id     = azurerm_service_plan.main.id
+
+  site_config {}
+
+  # your code
+}`,
+    hints: ['The app can have its own identity in Entra ID.', 'Grant the narrowest role on the vault.'],
+    solution: `resource "azurerm_linux_web_app" "api" {
+  name                = "app-payments-\${var.environment}"
+  resource_group_name = azurerm_resource_group.main.name
+  location            = azurerm_resource_group.main.location
+  service_plan_id     = azurerm_service_plan.main.id
+  https_only          = true
+
+  identity {
+    type = "SystemAssigned"
+  }
+
+  site_config {}
+
+  app_settings = {
+    "Gateway__ApiKey" = "@Microsoft.KeyVault(VaultName=\${azurerm_key_vault.main.name};SecretName=gateway-key)"
+  }
+}
+
+# The vault must use Azure RBAC for permissions
+resource "azurerm_role_assignment" "api_reads_secrets" {
+  scope                = azurerm_key_vault.main.id
+  role_definition_name = "Key Vault Secrets User"
+  principal_id         = azurerm_linux_web_app.api.identity[0].principal_id
+}`,
+    explanation: 'The managed identity replaces a stored credential. Do not put the secret value in Terraform, because it would end up in the state file.',
+    checklist: ['Uses a managed identity', 'Gives read access to secrets only', 'No secret value in code or state', 'Remote state is locked and restricted'],
+  }),
+  eng({
+    id: 'eng-pipeline', subject: 'CI/CD', title: 'A pipeline you can trust', difficulty: 'medium', industry: 'General', minutes: 20,
+    prompt: 'Write a GitHub Actions workflow for a .NET API: build and test on every pull request, and deploy to Azure only from `main`. Sign in to Azure without a stored secret, and deploy exactly what was tested.',
+    starter: `name: api
+on:
+  # your code`,
+    hints: ['OpenID Connect gives the job a short-lived token.', 'Build once and pass the result to the deploy job.'],
+    solution: `name: api
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: 10.0.x }
+      - run: dotnet build -c Release
+      - run: dotnet test -c Release --no-build
+      - run: dotnet publish src/Api -c Release --no-build -o out
+      - uses: actions/upload-artifact@v7
+        with: { name: api, path: out }
+
+  deploy:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency: production
+    permissions: { id-token: write }
+    steps:
+      - uses: actions/download-artifact@v7
+        with: { name: api, path: out }
+      - uses: azure/login@v3
+        with:
+          client-id: \${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: \${{ vars.AZURE_TENANT_ID }}
+          subscription-id: \${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - uses: azure/webapps-deploy@v3
+        with: { app-name: my-api, package: out }`,
+    explanation: 'The `production` environment is where you add required reviewers. Check the current major version of each action before copying, and pin third-party ones to a commit.',
+    checklist: ['Tests run before deployment', 'Pull requests cannot deploy', 'Uses OIDC, not a client secret', 'Builds once', 'Permissions are minimal'],
+  }),
+  eng({
+    id: 'eng-claims-ai', subject: 'AI', title: 'Add AI to claims handling', difficulty: 'hard', industry: 'Insurance', minutes: 30,
+    prompt: 'An insurer receives 2,000 claim emails a day with photos and PDFs. They want AI to extract the policy number, date, damage type and amount, and to suggest a next step.\n\nDesign the solution. Say what AI decides, what people decide, and how you will know it works.',
+    starter: `Flow:
+
+What AI does:
+
+What people decide:
+
+How we measure quality:
+
+Risks:`,
+    hints: ['Which mistake costs more: a wrong payout or a slow answer?', 'An email can contain text that tries to give the model instructions.'],
+    solution: `Flow: mailbox -> queue -> extract to a fixed JSON schema -> validate in code -> review screen -> claims system.
+
+What AI does: extracts fields, points to where each value came from, and suggests a next step.
+
+What code checks: the policy exists, the date is inside cover, and the amount is a valid number. Failures go to a person.
+
+What people decide: every rejection and every payout. Later, small and clear claims could be automated.
+
+How we measure quality: 300 past claims with known answers. Track accuracy per field and how often staff correct a value. Run it again on every prompt or model change.
+
+Risks: personal data (region, retention, contract), instructions hidden in emails (the model has no tools that pay or send), bias in rejections, and an outage (the queue holds work and staff continue by hand).`,
+    explanation: 'Good answers keep the model away from irreversible actions, and treat evaluation as part of the build. Start with extraction, since it saves time and is easy to verify.',
+    checklist: ['A person makes harmful or final decisions', 'Output is validated by ordinary code', 'There is a test set with known answers', 'Covers personal data and prompt injection', 'Works when the model is down'],
+  }),
+  eng({
+    id: 'eng-slow-query', subject: 'SQL Server', title: 'A query is suddenly slow', difficulty: 'hard', industry: 'Manufacturing', minutes: 20,
+    prompt: 'An order report usually takes 200 ms. Since this morning it takes 40 seconds for some customers, but is fast in SSMS. Nothing was deployed. Describe how you investigate, the likely cause, and the fixes you would try in order.',
+    starter: `First I check:
+
+Likely cause:
+
+Quick fix:
+
+Lasting fix:`,
+    hints: ['Fast for some values and slow for others is a strong clue.', 'SSMS uses different SET options, so it gets its own plan.'],
+    solution: `First I check: Query Store for a plan change this morning, waits and blocking, then the actual plan. I compare estimated and actual rows.
+
+Likely cause: parameter sniffing. The plan was compiled for a small customer and reused for a huge one. SSMS defaults to ARITHABORT ON, so it uses a separate cached plan.
+
+Quick fix: force the last good plan in Query Store. This is quick and reversible.
+
+Lasting fix, in order:
+1. Update statistics if the estimates are wrong.
+2. Add a covering index so that one plan suits everyone.
+3. OPTION (RECOMPILE) if the query runs rarely.
+4. Parameter Sensitive Plan optimization, SQL Server 2022 or later at compatibility level 160.`,
+    explanation: 'Restarting or clearing the whole plan cache often "works", but it hides the cause and slows everything else down.',
+    checklist: ['Looks at evidence before changing anything', 'Explains why SSMS differs', 'The quick fix can be undone', 'Rules out blocking'],
+  }),
+  eng({
+    id: 'eng-queue-choice', subject: 'Messaging', title: 'Service Bus, Kafka or RabbitMQ?', difficulty: 'medium', industry: 'Booking', minutes: 20,
+    prompt: 'A booking platform on Azure has three needs: confirm a booking with email and invoice, feed every price change to analytics which may replay the last 7 days, and handle one hotel\'s updates strictly in order.\n\nChoose the technology for each and give your reasons.',
+    starter: `Booking confirmation:
+
+Price changes:
+
+Ordered hotel updates:
+
+What I would avoid:`,
+    hints: ['Is each message a job to do, or a fact to keep?', 'Order is usually needed per key, not globally.'],
+    solution: `Booking confirmation: Azure Service Bus topic with one subscription each for email and invoice. It has retries, dead-lettering and nothing to operate.
+
+Price changes: Event Hubs, which also accepts Kafka clients. Events are kept, and each reader has its own position, so replaying 7 days is normal.
+
+Ordered hotel updates: Service Bus sessions with the hotel id as session id. If they are already in Event Hubs, use the hotel id as partition key.
+
+What I would avoid: running RabbitMQ or Kafka ourselves without a team for it. RabbitMQ is a good choice on-premises or across clouds.`,
+    explanation: 'Queues are for work that is done once and removed. Logs are for facts that several readers can replay. Most systems need both.',
+    checklist: ['Separates jobs from event streams', 'Orders per key', 'Mentions dead letters and duplicates', 'Considers who will operate it'],
+  }),
+  eng({
+    id: 'eng-node-stream', subject: 'Node.js', title: 'Import a 5 GB file', difficulty: 'medium', industry: 'Fintech', minutes: 20,
+    prompt: 'This Node.js import runs out of memory on a large CSV of transactions. Rewrite it so that memory use stays flat, and insert rows in batches of 1,000.',
+    starter: `const text = await readFile(path, 'utf8');
+for (const line of text.split('\\n')) {
+  await db.insert(parse(line));
+}`,
+    hints: ['`readline` works with `for await`.', 'Do not forget the last, smaller batch.'],
+    solution: `import { createReadStream } from 'node:fs';
+import { createInterface } from 'node:readline';
+
+export async function importFile(path: string): Promise<number> {
+  const lines = createInterface({ input: createReadStream(path), crlfDelay: Infinity });
+  let batch: Transaction[] = [];
+  let total = 0;
+
+  const flush = async () => {
+    if (batch.length === 0) return;
+    await db.insertMany(batch);
+    total += batch.length;
+    batch = [];
+  };
+
+  for await (const line of lines) {
+    if (!line.trim()) continue;
+    batch.push(parse(line));
+    if (batch.length === 1000) await flush();
+  }
+  await flush();
+  return total;
+}`,
+    explanation: 'Awaiting inside the loop slows down reading to match the database. If quoted fields can contain line breaks, use a streaming CSV parser instead of `readline`.',
+    checklist: ['Never holds the whole file', 'Saves the last batch', 'Can be run again without duplicates', 'Bad rows are reported, not silently skipped'],
+  }),
+  eng({
+    id: 'eng-playwright', subject: 'Testing', title: 'Repair a flaky browser test', difficulty: 'easy', industry: 'E-commerce', minutes: 12,
+    prompt: 'This Playwright test fails about once in ten runs. Explain why, and rewrite it so that it is reliable and does not break when the CSS changes.',
+    starter: `test('checkout', async ({ page }) => {
+  await page.goto('/cart');
+  await page.click('.btn-primary.mt-4 > span');
+  await page.waitForTimeout(2000);
+  const text = await page.textContent('#msg');
+  expect(text).toBe('Order placed');
+});`,
+    hints: ['A fixed wait is either too short or too long.', 'Find elements the way a user would.'],
+    solution: `test('customer can place an order', async ({ page }) => {
+  await page.goto('/cart');
+  await page.getByRole('button', { name: 'Place order' }).click();
+  await expect(page.getByRole('status')).toHaveText('Order placed');
+});`,
+    explanation: '`expect(locator)` retries until the text appears or time runs out. The original reads the text once, after a guess of two seconds. Role locators also show that the page is accessible.',
+    checklist: ['No fixed waits', 'Uses roles or labels, not CSS classes', 'Assertion retries on its own', 'Test creates its own data'],
+  }),
+  eng({
+    id: 'eng-hold-booking', subject: 'System design', title: 'Sell the last seat only once', difficulty: 'hard', industry: 'Booking', minutes: 30,
+    prompt: 'A customer picks a seat and has 10 minutes to pay. Hundreds of people may want the same seat, across several API servers. Design the hold: the data, how a hold is taken, how it expires, and what happens if payment arrives late.',
+    starter: `Data:
+
+Taking a hold:
+
+Expiry:
+
+Late payment:`,
+    hints: ['A single conditional update can decide the winner.', 'You do not need a timer for a hold to expire.'],
+    solution: `Data: Seat(Id, Status, HeldBy, HeldUntil)
+
+Taking a hold, in one atomic statement:
+UPDATE Seat
+SET Status = 'Held', HeldBy = @user, HeldUntil = DATEADD(MINUTE, 10, SYSUTCDATETIME())
+WHERE Id = @seat
+  AND (Status = 'Free' OR (Status = 'Held' AND HeldUntil < SYSUTCDATETIME()));
+One row changed means you have it. Zero means someone else does.
+
+Expiry: an old hold counts as free in the query above. A cleanup job is only for tidy data.
+
+Late payment: confirm with the same kind of update, WHERE HeldBy = @user AND HeldUntil >= now. If no row changes, cancel the payment authorization and tell the customer. Authorize first and capture only after the seat is confirmed.`,
+    explanation: 'The database already serializes updates to one row, so a distributed lock adds a second source of truth. Use the database clock, because API servers disagree about the time.',
+    checklist: ['The winner is decided atomically', 'Expiry does not depend on a job', 'Late payment does not lose money', 'Uses one clock'],
+  }),
+  eng({
+    id: 'eng-rag', subject: 'AI', title: 'Answer questions from medical manuals', difficulty: 'hard', industry: 'Medtech', minutes: 30,
+    prompt: 'Service engineers want to ask questions about 5,000 device manuals and get an answer with its source. Design it with .NET and Azure. Cover how documents are prepared, how you search, what happens when the answer is not there, and how you test it.',
+    starter: `Preparing documents:
+
+Search:
+
+Answering:
+
+When there is no answer:
+
+Testing:`,
+    hints: ['Error codes such as `E-4012` are a weak spot for vector search.', 'Manuals have versions. An old one can be dangerous.'],
+    solution: `Preparing documents: split by section, not by a fixed length. Keep tables whole. Store device model, version, language and page with every piece.
+
+Search: hybrid keyword and vector search in Azure AI Search, filtered by device model and current version, then re-ranked. Keyword search finds exact codes.
+
+Answering: give the model only the pieces found, and require a source for each statement. Show the page next to the answer.
+
+When there is no answer: say so and show the closest sections. Never fill the gap from general knowledge.
+
+Testing: 100 real questions with the right page. Measure search and answers separately, and include questions with no answer. Engineers can report a wrong answer.`,
+    explanation: 'Most bad answers come from bad search, which is why the two are measured apart. In a medical setting, record the question, sources and model version for every answer.',
+    checklist: ['Combines keyword and vector search', 'Filters by model and version', 'Shows sources', 'Refuses when nothing is found', 'Tests search separately from answers'],
+  }),
+];
