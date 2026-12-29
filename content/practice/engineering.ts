@@ -314,4 +314,99 @@ Testing: 100 real questions with the right page. Measure search and answers sepa
     explanation: 'Most bad answers come from bad search, which is why the two are measured apart. In a medical setting, record the question, sources and model version for every answer.',
     checklist: ['Combines keyword and vector search', 'Filters by model and version', 'Shows sources', 'Refuses when nothing is found', 'Tests search separately from answers'],
   }),
+  eng({
+    id: 'eng-bad-release', subject: 'CI/CD', title: 'Friday: the release is failing', difficulty: 'medium', industry: 'Fintech', minutes: 15,
+    prompt: 'At 16:00 a payment API was deployed. At 16:10, 8% of requests fail. The release also added a database column. You are on call. Write what you do in the first 15 minutes, and what you change in the pipeline afterwards.',
+    starter: `First 5 minutes:
+
+Next 10 minutes:
+
+What I tell people:
+
+Changes to the pipeline:`,
+    hints: ['Restore the service first. Find the cause later.', 'Can the old version run with the new column?'],
+    solution: `First 5 minutes: confirm the errors started with the release. Announce an incident with one person in charge. Roll back by swapping the deployment slot. The added column is nullable, so the old version still works. Do not roll back the database.
+
+Next 10 minutes: check that the error rate returns to normal. Look for payments left half finished during those minutes, and list them.
+
+What I tell people: what is affected, since when, what we did and when the next update comes. No guesses about the cause.
+
+Changes to the pipeline: send 5% of traffic to a new version first and roll back automatically on errors. Add a smoke test for a payment. Keep database changes backward compatible. Hold a review without blame.`,
+    explanation: 'Fixing forward under pressure often causes a second incident. Rolling back is only safe if every database change works with the previous version.',
+    checklist: ['Restores service before finding the cause', 'Considers the database change', 'Checks for damaged payments', 'Communicates early', 'Improves the pipeline, not the person'],
+  }),
+  eng({
+    id: 'eng-ledger', subject: 'System design', title: 'Design a wallet balance', difficulty: 'hard', industry: 'Fintech', minutes: 25,
+    prompt: 'Users can add money, pay and get refunds. Auditors must be able to explain any balance, and a user must never spend the same money twice. Design the tables and the "pay" operation.',
+    starter: `Tables:
+
+Pay, step by step:
+
+Reading the balance:
+
+How we prove it is right:`,
+    hints: ['A balance column alone cannot explain itself.', 'Money never appears or disappears. It moves.'],
+    solution: `Tables:
+Account(Id, Type, Balance, Currency)
+Transfer(Id, IdempotencyKey unique, Reason, CreatedAt)
+Entry(Id, TransferId, AccountId, Amount) - never updated or deleted. The entries of one transfer add up to 0.
+
+Pay, step by step, in one transaction:
+1. Insert Transfer. A repeated key means it was done before, so return that result.
+2. UPDATE Account SET Balance = Balance - @x WHERE Id = @user AND Balance >= @x. If no row changes, there is not enough money, so roll back.
+3. Add @x to the merchant account.
+4. Insert two entries: -x and +x.
+
+Reading the balance: from Account. It is a stored total of the entries.
+
+How we prove it is right: a job checks that every transfer adds up to 0, and that each balance equals the sum of its entries. A refund is a new transfer in the other direction.`,
+    explanation: 'This is double-entry bookkeeping. Amounts are whole cents or `decimal`. Always update accounts in the same order, such as by id, to avoid deadlocks.',
+    checklist: ['History is append-only', 'Check and deduction happen in one statement', 'Repeated requests are safe', 'Refunds do not edit the past', 'There is a reconciliation check'],
+  }),
+  eng({
+    id: 'eng-container-pipeline', subject: 'Docker', title: 'A smaller, safer .NET image', difficulty: 'easy', industry: 'General', minutes: 12,
+    prompt: 'This image is about 1 GB, rebuilds everything on each change and runs as root. Improve it.',
+    starter: `FROM mcr.microsoft.com/dotnet/sdk:10.0
+WORKDIR /app
+COPY . .
+RUN dotnet publish src/Api -c Release -o out
+CMD ["dotnet", "out/Api.dll"]`,
+    hints: ['The SDK is only needed to build.', 'Copy the project file and restore before copying the code.'],
+    solution: `FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+COPY src/Api/Api.csproj src/Api/
+RUN dotnet restore src/Api
+COPY . .
+RUN dotnet publish src/Api -c Release -o /out --no-restore
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0
+WORKDIR /app
+COPY --from=build /out .
+USER $APP_UID
+EXPOSE 8080
+ENTRYPOINT ["dotnet", "Api.dll"]`,
+    explanation: 'Restore is cached until the project file changes. Add a `.dockerignore` with `bin`, `obj` and `.git`, or local build output ends up in the image.',
+    checklist: ['Separate build and runtime stages', 'Package restore is cached', 'Does not run as root', 'Has a `.dockerignore`'],
+  }),
+  eng({
+    id: 'eng-multi-tenant', subject: 'System design', title: 'One system, many clinics', difficulty: 'medium', industry: 'Medtech', minutes: 20,
+    prompt: 'You sell software to 300 small clinics and 3 large hospitals. A clinic must never see data from another. Choose between one shared database, one database per customer, or a mix. Explain how you prevent leaks and how you roll out schema changes.',
+    starter: `Choice and reason:
+
+Preventing leaks:
+
+Schema changes:
+
+What would change my mind:`,
+    hints: ['Hospitals may ask for their own keys, region or restore point.', 'One forgotten `WHERE` should not be enough to cause a leak.'],
+    solution: `Choice and reason: a mix. Clinics share a database with a TenantId on every table. Each hospital gets its own database. The code is the same: a catalog maps the tenant to a connection string.
+
+Preventing leaks, in layers: the tenant comes from the signed token, never from the URL. EF Core query filters add it to every query. SQL Server row-level security blocks anything the code forgets. Automated tests try to read another tenant's data.
+
+Schema changes: backward-compatible migrations, applied to a test tenant, then the shared database, then the hospitals. Record the version of each database.
+
+What would change my mind: if law or contracts require separation for every clinic, use one database each with elastic pools.`,
+    explanation: 'Shared is cheap to run and hard to separate later. Separate is easy to restore for one customer and harder to operate 300 times.',
+    checklist: ['Matches the choice to customer size', 'More than one layer of protection', 'Tenant does not come from user input', 'Explains rollout across databases'],
+  }),
 ];

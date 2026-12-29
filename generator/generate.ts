@@ -1,7 +1,7 @@
 /** Builds one encrypted file per day in data/. Run with: npm run generate */
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import type { Auth, Day, DayIndex, NewsItem } from '../shared/model.ts';
-import { claudeEnabled, writeBriefing, writePractice } from './claude.ts';
+import { claudeEnabled, writeBriefing, writeLesson, writePractice } from './claude.ts';
 import { createAuth, decrypt, encrypt, openAuth } from './crypto.ts';
 import { collect } from './feeds.ts';
 import { pickFromLibrary } from './practice.ts';
@@ -62,6 +62,7 @@ const items = [...merged.values()].sort((a, b) => b.published.localeCompare(a.pu
 let practice = earlier?.practice ?? pickFromLibrary(today);
 let practiceBy: Day['practiceBy'] = earlier?.practiceBy ?? 'library';
 let briefing = earlier?.briefing;
+let lesson = earlier?.lesson;
 if (claudeEnabled()) {
   if (practiceBy === 'library') {
     try {
@@ -69,6 +70,13 @@ if (claudeEnabled()) {
       practiceBy = practice.some((p) => p.id.startsWith(today)) ? 'claude' : 'library';
     } catch (error) {
       console.warn(`! Practice from Claude failed, using the library: ${(error as Error).message}`);
+    }
+  }
+  if (!lesson) {
+    try {
+      lesson = await writeLesson(today, items, past.slice(0, 30).flatMap((d) => (d.lesson ? [d.lesson.title] : [])));
+    } catch (error) {
+      console.warn(`! Lesson failed: ${(error as Error).message}`);
     }
   }
   if (!briefing && items.length) {
@@ -85,7 +93,7 @@ const known = history[0]?.stack ?? [];
 const versions = [...stack, ...known.filter((k) => !stack.some((s) => s.name === k.name))];
 
 const day: Day = {
-  date: today, generatedAt: now.toISOString(), news: items, practice, practiceBy, briefing, stack: versions, failedSources: failed,
+  date: today, generatedAt: now.toISOString(), news: items, practice, practiceBy, briefing, lesson, stack: versions, failedSources: failed,
 };
 writeFileSync(fileOf(today), await encrypt(key, JSON.stringify(day)));
 

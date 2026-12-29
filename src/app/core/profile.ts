@@ -1,4 +1,7 @@
 import { Injectable, computed, effect, signal } from '@angular/core';
+import { reviews, skillScores, type LogEntry, type Plan, type Rating } from '../../../shared/plan';
+import { SKILLS, type SkillId } from '../../../shared/skills';
+import type { WarmupResult } from '../../../shared/warmup';
 import { TOPICS, type NewsItem, type TopicId } from '../../../shared/model';
 
 type Numbers = Partial<Record<TopicId, number>>;
@@ -12,14 +15,16 @@ interface Stored {
   read: string[];
   hidden: string[];
   saved: NewsItem[];
-  /** Task id to the local date it was finished. */
-  done: Record<string, string>;
+  /** One result per task or lesson and day. Scores and reviews are calculated from this. */
+  log: LogEntry[];
+  warmups: WarmupResult[];
+  plan: Plan | null;
   drafts: Record<string, string>;
   theme: Theme;
 }
 
 const KEY = 'dev-daily.profile';
-const EMPTY: Stored = { weights: {}, learned: {}, read: [], hidden: [], saved: [], done: {}, drafts: {}, theme: 'auto' };
+const EMPTY: Stored = { weights: {}, learned: {}, read: [], hidden: [], saved: [], log: [], warmups: [], plan: null, drafts: {}, theme: 'auto' };
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 export function localDate(date = new Date()): string {
@@ -40,7 +45,16 @@ export class Profile {
 
   readonly theme = computed(() => this.store().theme);
   readonly saved = computed(() => this.store().saved);
-  readonly done = computed(() => this.store().done);
+  readonly log = computed(() => this.store().log);
+  readonly warmups = computed(() => this.store().warmups);
+  readonly plan = computed(() => this.store().plan);
+  /** Task or lesson id to the last date it was finished. */
+  readonly done = computed<Record<string, string>>(() =>
+    Object.fromEntries([...this.log()].sort((a, b) => a.date.localeCompare(b.date)).map((e) => [e.id, e.date])),
+  );
+  readonly reviews = computed(() => reviews(this.log()));
+  readonly skills = computed(() => skillScores(this.log()));
+  private readonly activeDates = computed(() => new Set([...this.log(), ...this.warmups()].map((e) => e.date)));
   readonly learned = computed(() => this.store().learned);
   readonly read = computed(() => new Set(this.store().read));
   readonly hidden = computed(() => new Set(this.store().hidden));
@@ -57,15 +71,15 @@ export class Profile {
     ) as Record<TopicId, number>;
   });
 
-  /** Days in a row with a finished task. Today does not break the streak until it is over. */
+  /** Days in a row with any practice. Today does not break the streak until it is over. */
   readonly streak = computed(() => {
-    const dates = new Set(Object.values(this.done()));
+    const dates = this.activeDates();
     let count = 0;
     for (let i = dates.has(daysAgo(0)) ? 0 : 1; dates.has(daysAgo(i)); i++) count++;
     return count;
   });
   readonly week = computed(() => {
-    const dates = new Set(Object.values(this.done()));
+    const dates = this.activeDates();
     return Array.from({ length: 7 }, (_, i) => daysAgo(6 - i)).map((date) => ({ date, done: dates.has(date) }));
   });
 
@@ -112,12 +126,29 @@ export class Profile {
     this.store.update((s) => ({ ...s, theme }));
   }
 
-  setDone(id: string, done: boolean): void {
+  /** Records how it went today. A second rating on the same day replaces the first. */
+  rate(id: string, skill: SkillId, rating: Rating): void {
+    const date = localDate();
+    this.store.update((s) => ({
+      ...s, log: [...s.log.filter((e) => e.id !== id || e.date !== date), { id, skill, date, rating }],
+    }));
+  }
+  ratedToday(id: string): Rating | undefined {
+    const date = localDate();
+    return this.log().find((e) => e.id === id && e.date === date)?.rating;
+  }
+  addWarmup(result: WarmupResult): void {
+    this.store.update((s) => ({ ...s, warmups: [...s.warmups.filter((w) => w.date !== result.date), result].slice(-120) }));
+  }
+  /** Starts the day. Old answers to tasks that come back are cleared, so that a review is a real test. */
+  setPlan(plan: Plan): void {
     this.store.update((s) => {
-      const { [id]: previous, ...rest } = s.done;
-      return { ...s, done: done ? { ...rest, [id]: previous ?? localDate() } : rest };
+      const drafts = { ...s.drafts };
+      for (const { id } of plan.items) if (s.log.some((e) => e.id === id)) delete drafts[id];
+      return { ...s, plan, drafts };
     });
   }
+
   draft(id: string): string | undefined {
     return this.store().drafts[id];
   }
@@ -135,7 +166,7 @@ export class Profile {
   import(text: string): boolean {
     try {
       const value: unknown = JSON.parse(text);
-      if (!isObject(value) || !isObject(value['weights']) || !isObject(value['done'])) return false;
+      if (!isObject(value) || !isObject(value['weights']) || !(isObject(value['done']) || Array.isArray(value['log']))) return false;
       this.store.set(this.clean(value));
       return true;
     } catch {
@@ -161,11 +192,23 @@ export class Profile {
   }
 
   private clean(value: Record<string, unknown>): Stored {
-    const object = <T>(key: keyof Stored) => (isObject(value[key]) ? value[key] : {}) as T;
-    const list = <T>(key: keyof Stored) => (Array.isArray(value[key]) ? value[key] : []) as T[];
+    const object = <T>(key: string) => (isObject(value[key]) ? value[key] : {}) as T;
+    const list = <T>(key: string) => (Array.isArray(value[key]) ? value[key] : []) as T[];
     const theme = value['theme'];
+    const plan = value['plan'];
+    const log = list<LogEntry>('log').filter((e) => isObject(e) && typeof e.id === 'string' && typeof e.date === 'string' && e.skill in SKILLS);
+    // The first version stored only a finish date for each task.
+    const old = isObject(value['done']) ? Object.entries(value['done']) : [];
+    for (const [id, date] of old) {
+      if (typeof date === 'string' && !log.some((e) => e.id === id)) {
+        const skill = id.startsWith('sql-') ? 'sql' : id.startsWith('ts-') ? 'algorithms' : id.startsWith('cs-') ? 'csharp' : 'design';
+        log.push({ id, date, skill, rating: 'fine' });
+      }
+    }
     return {
-      weights: object('weights'), learned: object('learned'), done: object('done'), drafts: object('drafts'),
+      log, warmups: list<WarmupResult>('warmups').filter((w) => isObject(w) && typeof w.date === 'string'),
+      plan: isObject(plan) && Array.isArray(plan['items']) ? (plan as unknown as Plan) : null,
+      weights: object('weights'), learned: object('learned'), drafts: object('drafts'),
       read: list('read'), hidden: list('hidden'),
       saved: list<NewsItem>('saved').filter((n) => isObject(n) && Array.isArray(n.topics) && /^https?:/.test(n.url)),
       theme: theme === 'light' || theme === 'dark' ? theme : 'auto',

@@ -334,4 +334,133 @@ static async Task<(List<PatientRow> Rows, int Total)> SearchAsync(
     explanation: 'Sorting by name alone is not stable, so rows can repeat or vanish between pages. Adding `Id` fixes that. In medical systems, also record who searched for whom.',
     checklist: ['Unset filters are left out of the SQL', 'Order is unique', 'Page size has a maximum', 'The age filter does not calculate on the column'],
   }),
+  cs({
+    id: 'cs-missing-invoices', subject: 'LINQ', title: 'Reconcile invoices and payments', difficulty: 'medium', industry: 'Fintech', minutes: 15,
+    prompt: 'Finance needs every invoice that is not fully paid. An invoice may have no payments or several. Return the invoice number and the amount still open, largest first.\n\nDo not search the payment list again for every invoice.',
+    starter: `record Invoice(string Number, decimal Total);
+record Payment(string InvoiceNumber, decimal Amount);
+record OpenItem(string Number, decimal Open);
+
+static List<OpenItem> OpenItems(List<Invoice> invoices, List<Payment> payments)
+{
+    // your code
+}`,
+    hints: ['Total the payments per invoice first.', 'What should happen when an invoice has no payments?'],
+    solution: `static List<OpenItem> OpenItems(List<Invoice> invoices, List<Payment> payments)
+{
+    var paid = payments
+        .GroupBy(p => p.InvoiceNumber)
+        .ToDictionary(g => g.Key, g => g.Sum(p => p.Amount));
+
+    return invoices
+        .Select(i => new OpenItem(i.Number, i.Total - paid.GetValueOrDefault(i.Number)))
+        .Where(o => o.Open > 0)
+        .OrderByDescending(o => o.Open)
+        .ToList();
+}`,
+    explanation: 'The dictionary makes this O(n + m). `payments.Where(...)` inside `Select` is O(n × m), and nobody notices until month end.',
+    checklist: ['Invoices without payments are included', 'Payments are totalled once', 'Overpaid invoices are left out'],
+  }),
+  cs({
+    id: 'cs-login-streak', subject: 'LINQ', title: 'Three failed logins in a row', difficulty: 'hard', industry: 'Security', minutes: 20,
+    prompt: 'Find users with at least three failed logins in a row, with no success between them. Attempts are in one list, in any order. Return user names in alphabetical order.',
+    starter: `record Attempt(string User, DateTimeOffset At, bool Success);
+
+static List<string> Suspicious(IEnumerable<Attempt> attempts)
+{
+    // your code
+}`,
+    hints: ['Group by user, then sort by time.', 'A counter that resets on success is enough.'],
+    solution: `static List<string> Suspicious(IEnumerable<Attempt> attempts) =>
+    attempts
+        .GroupBy(a => a.User)
+        .Where(g => HasRun(g.OrderBy(a => a.At), 3))
+        .Select(g => g.Key)
+        .Order(StringComparer.Ordinal)
+        .ToList();
+
+static bool HasRun(IEnumerable<Attempt> ordered, int length)
+{
+    var failures = 0;
+    foreach (var attempt in ordered)
+    {
+        failures = attempt.Success ? 0 : failures + 1;
+        if (failures == length) return true;
+    }
+    return false;
+}`,
+    explanation: 'LINQ is good at sets and poor at "in a row". A small loop is clearer than a clever `Aggregate`, and it stops early.',
+    checklist: ['Sorts by time within each user', 'A success resets the count', 'Stops as soon as a run is found'],
+  }),
+  cs({
+    id: 'cs-bulk-update', subject: 'EF Core', title: 'Expire 200,000 quotes', difficulty: 'easy', industry: 'Insurance', minutes: 10,
+    prompt: 'A nightly job loads all old quotes, sets `Status` to `Expired` and saves. It takes 15 minutes and a lot of memory. Rewrite it as one statement, and name two things that this approach skips.',
+    starter: `var quotes = await db.Quotes
+    .Where(q => q.Status == QuoteStatus.Open && q.ValidUntil < today)
+    .ToListAsync(ct);
+
+foreach (var quote in quotes)
+{
+    quote.Status = QuoteStatus.Expired;
+    quote.ChangedAt = now;
+}
+await db.SaveChangesAsync(ct);`,
+    hints: ['EF Core can send an `UPDATE` without loading entities.', 'What normally happens inside `SaveChanges`?'],
+    solution: `var changed = await db.Quotes
+    .Where(q => q.Status == QuoteStatus.Open && q.ValidUntil < today)
+    .ExecuteUpdateAsync(s => s
+        .SetProperty(q => q.Status, QuoteStatus.Expired)
+        .SetProperty(q => q.ChangedAt, now), ct);
+
+logger.LogInformation("Expired {Count} quotes", changed);
+
+// Skipped: SaveChanges interceptors and events (audit, outbox),
+// and entities already tracked by this DbContext keep their old values.`,
+    explanation: '`ExecuteUpdateAsync` runs at once, not at `SaveChanges`. For very large tables, update in batches to keep locks short.',
+    checklist: ['One UPDATE, no loading', 'Names skipped interceptors or events', 'Names stale tracked entities', 'Sets `ChangedAt` by hand'],
+  }),
+  cs({
+    id: 'cs-concurrency', subject: 'EF Core', title: 'Two nurses edit one record', difficulty: 'medium', industry: 'Medtech', minutes: 18,
+    prompt: 'Two nurses open the same care plan. Both save, and the first change disappears without a warning. Use optimistic concurrency so that the second nurse is told. Show the mapping and the endpoint.',
+    starter: `public class CarePlan
+{
+    public int Id { get; set; }
+    public string Notes { get; set; } = "";
+}
+
+app.MapPut("/care-plans/{id:int}", async (int id, UpdateCarePlan body, AppDb db, CancellationToken ct) =>
+{
+    var plan = await db.CarePlans.FindAsync([id], ct);
+    plan!.Notes = body.Notes;
+    await db.SaveChangesAsync(ct);
+    return Results.NoContent();
+});`,
+    hints: ['SQL Server has a column type that changes on every update.', 'The version must come from what the nurse saw, not from a fresh read.'],
+    solution: `public class CarePlan
+{
+    public int Id { get; set; }
+    public string Notes { get; set; } = "";
+    [Timestamp] public byte[] Version { get; set; } = [];
+}
+
+app.MapPut("/care-plans/{id:int}", async (int id, UpdateCarePlan body, AppDb db, CancellationToken ct) =>
+{
+    var plan = await db.CarePlans.FindAsync([id], ct);
+    if (plan is null) return Results.NotFound();
+
+    db.Entry(plan).Property(p => p.Version).OriginalValue = body.Version; // what the user saw
+    plan.Notes = body.Notes;
+    try
+    {
+        await db.SaveChangesAsync(ct);
+        return Results.NoContent();
+    }
+    catch (DbUpdateConcurrencyException)
+    {
+        return Results.Conflict("Someone else changed this plan. Reload it and try again.");
+    }
+});`,
+    explanation: 'The key line sets `OriginalValue`. Without it, EF compares with the version it read a moment ago, so the check nearly always passes.',
+    checklist: ['Uses `rowversion`', 'The client sends back the version it loaded', 'Sets the original value', 'Returns 409 with a useful message'],
+  }),
 ];

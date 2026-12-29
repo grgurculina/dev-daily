@@ -6,7 +6,7 @@ import { pickTop } from '../core/rank';
 import { Vault } from '../core/vault';
 import { ago, longDate } from '../ui/ago';
 import { Story } from '../ui/story';
-import { TaskList } from '../ui/task-list';
+import { SessionList } from '../ui/session-list';
 
 const SECTIONS: { title: string; topics: TopicId[] }[] = [
   { title: 'World', topics: ['world', 'business'] },
@@ -17,7 +17,7 @@ const SECTIONS: { title: string; topics: TopicId[] }[] = [
 
 @Component({
   selector: 'app-today',
-  imports: [RouterLink, Story, TaskList],
+  imports: [RouterLink, Story, SessionList],
   template: `
     @if (vault.latest(); as day) {
       <div class="page-head">
@@ -44,8 +44,8 @@ const SECTIONS: { title: string; topics: TopicId[] }[] = [
 
         <aside>
           <section aria-labelledby="practice">
-            <h2 id="practice" class="rule">Today’s practice</h2>
-            <app-task-list [tasks]="day.practice" />
+            <h2 id="practice" class="rule">Today’s hour</h2>
+            <app-session-list />
             <div class="streak">
               <ol aria-label="Practice in the last 7 days">
                 @for (d of profile.week(); track d.date) { <li [class.on]="d.done"><span class="sr-only">{{ d.date }}: {{ d.done ? 'done' : 'not done' }}</span></li> }

@@ -301,4 +301,217 @@ function isBalanced(text: string): boolean {
       ["latestOnly(async x => x)('one')", 'one'],
     ],
   }),
+  ts({
+    id: 'ts-fraud-window', subject: 'Algorithms', title: 'Most payments in any 10 minutes', difficulty: 'medium', industry: 'Fintech', minutes: 15,
+    prompt: 'A fraud rule looks at how many card payments happen close together. Given payment times in seconds, sorted, return the largest number of payments in any period of `windowSeconds`.\n\nTwo payments exactly `windowSeconds` apart are not in the same period.',
+    starter: `function busiestWindow(times: number[], windowSeconds: number): number {
+  // your code
+  return 0;
+}`,
+    hints: ['Keep a left and a right edge.', 'Move the left edge while the times are too far apart.'],
+    solution: `function busiestWindow(times: number[], windowSeconds: number): number {
+  let left = 0;
+  let best = 0;
+  for (let right = 0; right < times.length; right++) {
+    while (times[right] - times[left] >= windowSeconds) left++;
+    best = Math.max(best, right - left + 1);
+  }
+  return best;
+}`,
+    explanation: 'A sliding window is O(n), because the left edge never moves back. Fixed 10-minute blocks would miss a burst that crosses a boundary.',
+    tests: [
+      ['busiestWindow([0, 100, 200, 700, 750], 600)', 3],
+      ['busiestWindow([0, 600], 600)', 1],
+      ['busiestWindow([], 600)', 0],
+      ['busiestWindow([5, 5, 5], 1)', 3],
+    ],
+  }),
+  ts({
+    id: 'ts-peak-guests', subject: 'Algorithms', title: 'How many rooms do we need?', difficulty: 'medium', industry: 'Booking', minutes: 18,
+    prompt: 'Given stays as `[arrival, departure]` day numbers, return the smallest number of rooms that fits them all. A room can be reused on the day someone leaves.',
+    starter: `function roomsNeeded(stays: [number, number][]): number {
+  // your code
+  return 0;
+}`,
+    hints: ['Only arrivals and departures change the number of guests.', 'On the same day, handle departures first.'],
+    solution: `function roomsNeeded(stays: [number, number][]): number {
+  const events = stays.flatMap(([from, to]) => [[from, 1], [to, -1]]);
+  events.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  let current = 0;
+  let peak = 0;
+  for (const [, change] of events) {
+    current += change;
+    peak = Math.max(peak, current);
+  }
+  return peak;
+}`,
+    explanation: 'This is a sweep line. Sorting `-1` before `+1` on the same day is what lets a room be reused.',
+    tests: [
+      ['roomsNeeded([[1,5],[2,6],[5,8]])', 2],
+      ['roomsNeeded([[1,3],[3,5]])', 1],
+      ['roomsNeeded([[1,10],[2,3],[2,4],[3,5]])', 3],
+      ['roomsNeeded([])', 0],
+    ],
+  }),
+  ts({
+    id: 'ts-first-bad-build', subject: 'Algorithms', title: 'Find the build that broke', difficulty: 'easy', industry: 'DevOps', minutes: 12,
+    prompt: 'Builds are numbered 1 to `n`. After the first bad build, all later ones are bad too. `isBad(build)` runs a slow test. Return the first bad build, or `null` if none is bad.\n\nCall `isBad` as few times as you can.',
+    starter: `function firstBad(n: number, isBad: (build: number) => boolean): number | null {
+  // your code
+  return null;
+}`,
+    hints: ['Test the middle build and discard half.', 'When the middle is bad, it may still be the first bad one.'],
+    solution: `function firstBad(n: number, isBad: (build: number) => boolean): number | null {
+  let low = 1;
+  let high = n + 1; // n + 1 means no bad build
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (isBad(middle)) high = middle;
+    else low = middle + 1;
+  }
+  return low > n ? null : low;
+}`,
+    explanation: 'This is what `git bisect` does. Treating "none" as position n + 1 removes a special case.',
+    tests: [
+      ['firstBad(10, b => b >= 7)', 7],
+      ['firstBad(10, b => b >= 1)', 1],
+      ['firstBad(10, () => false)', null],
+      ['(() => { let calls = 0; firstBad(1000, b => { calls++; return b >= 613; }); return calls <= 11; })()', true],
+    ],
+  }),
+  ts({
+    id: 'ts-deploy-order', subject: 'Algorithms', title: 'Order services for deployment', difficulty: 'hard', industry: 'DevOps', minutes: 25,
+    prompt: 'Each service lists the services it needs first. Return an order in which every service comes after everything it needs. When several are possible, take the alphabetically first one that is ready.\n\nReturn `null` if there is a cycle. Every service appears as a key.',
+    starter: `function deployOrder(needs: Record<string, string[]>): string[] | null {
+  // your code
+  return null;
+}`,
+    hints: ['Which services can be deployed right now?', 'If none is ready but some are left, there is a cycle.'],
+    solution: `function deployOrder(needs: Record<string, string[]>): string[] | null {
+  const waiting = new Set(Object.keys(needs).sort());
+  const order: string[] = [];
+  while (waiting.size > 0) {
+    const ready = [...waiting].find((name) => needs[name].every((n) => !waiting.has(n)));
+    if (ready === undefined) return null;
+    waiting.delete(ready);
+    order.push(ready);
+  }
+  return order;
+}`,
+    explanation: 'This is a topological sort. The simple version is fine for dozens of services. For thousands, count unmet needs per service and keep the ready ones in a queue.',
+    tests: [
+      ["deployOrder({ web: ['api'], api: ['db', 'auth'], auth: ['db'], db: [] })", ['db', 'auth', 'api', 'web']],
+      ["deployOrder({ b: [], a: [] })", ['a', 'b']],
+      ["deployOrder({ a: ['b'], b: ['a'] })", null],
+    ],
+  }),
+  ts({
+    id: 'ts-warehouse-zones', subject: 'Algorithms', title: 'Count connected zones', difficulty: 'medium', industry: 'Manufacturing', minutes: 20,
+    prompt: 'A warehouse map is a grid of `1` (shelf) and `0` (floor). Shelves that touch up, down, left or right form one zone. Return the number of zones, and do not change the input.',
+    starter: `function countZones(grid: number[][]): number {
+  // your code
+  return 0;
+}`,
+    hints: ['When you find a new shelf, visit its whole zone.', 'Remember visited cells in a set.'],
+    solution: `function countZones(grid: number[][]): number {
+  const seen = new Set<string>();
+  let zones = 0;
+  for (let r = 0; r < grid.length; r++) {
+    for (let c = 0; c < grid[r].length; c++) {
+      if (grid[r][c] !== 1 || seen.has(r + ',' + c)) continue;
+      zones++;
+      const stack = [[r, c]];
+      while (stack.length > 0) {
+        const [y, x] = stack.pop()!;
+        const key = y + ',' + x;
+        if (grid[y]?.[x] !== 1 || seen.has(key)) continue;
+        seen.add(key);
+        stack.push([y + 1, x], [y - 1, x], [y, x + 1], [y, x - 1]);
+      }
+    }
+  }
+  return zones;
+}`,
+    explanation: 'This is the classic "number of islands". An explicit stack avoids the recursion limit on large maps.',
+    tests: [
+      ['countZones([[1,1,0],[0,0,0],[0,1,1]])', 2],
+      ['countZones([[1,0],[0,1]])', 2],
+      ['countZones([[1,1],[1,1]])', 1],
+      ['countZones([])', 0],
+    ],
+  }),
+  ts({
+    id: 'ts-fewest-coins', subject: 'Algorithms', title: 'Fewest notes for a payout', difficulty: 'hard', industry: 'Fintech', minutes: 25,
+    prompt: 'A cash machine holds unlimited notes of the given values. Return the smallest number of notes that makes exactly `amount`, or `-1` if it is impossible.\n\nTaking the largest note first does not always work.',
+    starter: `function fewestNotes(notes: number[], amount: number): number {
+  // your code
+  return -1;
+}`,
+    hints: ['Try `[1, 30, 40]` and amount 60 to see why the largest first fails.', 'Solve every smaller amount first.'],
+    solution: `function fewestNotes(notes: number[], amount: number): number {
+  const best = new Array<number>(amount + 1).fill(Infinity);
+  best[0] = 0;
+  for (let sum = 1; sum <= amount; sum++) {
+    for (const note of notes) {
+      if (note <= sum) best[sum] = Math.min(best[sum], best[sum - note] + 1);
+    }
+  }
+  return best[amount] === Infinity ? -1 : best[amount];
+}`,
+    explanation: 'Dynamic programming: the best answer for a sum is one note plus the best answer for the rest. It takes O(amount × notes).',
+    tests: [
+      ['fewestNotes([1, 30, 40], 60)', 2],
+      ['fewestNotes([20, 50], 110)', 4],
+      ['fewestNotes([20, 50], 30)', -1],
+      ['fewestNotes([10], 0)', 0],
+    ],
+  }),
+  ts({
+    id: 'ts-top-k', subject: 'Algorithms', title: 'Most common error codes', difficulty: 'easy', industry: 'Medtech', minutes: 12,
+    prompt: 'Return the `k` most frequent error codes from a device log, most frequent first. For equal counts, use alphabetical order.',
+    starter: `function topErrors(codes: string[], k: number): string[] {
+  // your code
+  return [];
+}`,
+    hints: ['Count with a `Map` first.', 'Sort by count, then by code.'],
+    solution: `function topErrors(codes: string[], k: number): string[] {
+  const counts = new Map<string, number>();
+  for (const code of codes) counts.set(code, (counts.get(code) ?? 0) + 1);
+  return [...counts]
+    .sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1))
+    .slice(0, k)
+    .map(([code]) => code);
+}`,
+    explanation: 'Sorting the distinct codes is fine here. If there were millions of them and k were small, a heap of size k would do less work.',
+    tests: [
+      ["topErrors(['E1','E2','E1','E3','E2','E1'], 2)", ['E1', 'E2']],
+      ["topErrors(['B','A'], 5)", ['A', 'B']],
+      ["topErrors([], 3)", []],
+    ],
+  }),
+  ts({
+    id: 'ts-best-trade', subject: 'Algorithms', title: 'Best single buy and sell', difficulty: 'easy', industry: 'Fintech', minutes: 10,
+    prompt: 'Given daily prices, return the largest profit from buying on one day and selling on a later day. Return 0 if no trade makes a profit. Use one pass.',
+    starter: `function bestProfit(prices: number[]): number {
+  // your code
+  return 0;
+}`,
+    hints: ['If you sell today, which day should you have bought?', 'Remember the lowest price so far.'],
+    solution: `function bestProfit(prices: number[]): number {
+  let lowest = Infinity;
+  let best = 0;
+  for (const price of prices) {
+    best = Math.max(best, price - lowest);
+    lowest = Math.min(lowest, price);
+  }
+  return best;
+}`,
+    explanation: 'Subtracting the minimum of the whole list from the maximum is the usual mistake, because the low may come after the high.',
+    tests: [
+      ['bestProfit([7,1,5,3,6,4])', 5],
+      ['bestProfit([9,7,4])', 0],
+      ['bestProfit([5,9,1,2])', 4],
+      ['bestProfit([])', 0],
+    ],
+  }),
 ];

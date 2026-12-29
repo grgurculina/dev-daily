@@ -4,7 +4,8 @@ A private daily page with software news, world news and developer practice. It r
 
 - **News** from about 40 feeds, ranked by your interests. It learns from what you open, save and hide.
 - **Latest versions** of .NET, Angular, TypeScript, Node.js, Terraform, Kafka and others.
-- **Practice**: four tasks a day in C#, SQL, TypeScript and engineering, set in insurance, fintech, medtech, booking and other industries. SQL and TypeScript answers are checked in the browser.
+- **Practice**: a plan of about one hour each day: a 5-minute warm-up test, a short lesson with a quiz, a LeetCode-style task, a C#, LINQ, EF Core or SQL task, and a situation from an industry such as insurance or fintech. SQL and TypeScript answers are checked in the browser. The editor suggests code as you type.
+- **Follow-up**: you rate each task. Hard ones come back within days, easy ones after weeks, and weak skills appear more often.
 
 ## Set up
 
@@ -16,7 +17,7 @@ A private daily page with software news, world news and developer practice. It r
 | Name | Kind | Purpose |
 | --- | --- | --- |
 | `SITE_PASSWORD` | Secret, required | Encrypts the site and is the password you sign in with. |
-| `ANTHROPIC_API_KEY` | Secret, optional | Claude writes new tasks and a short briefing each day. This is billed to your Anthropic account. |
+| `ANTHROPIC_API_KEY` | Secret, optional | Claude writes new tasks, a lesson and a short briefing each day. This is billed to your Anthropic account. |
 | `CLAUDE_MODEL` | Variable, optional | Defaults to `claude-opus-5-6`, which needs 30-day data retention on the Anthropic account. |
 | `SITE_TIME_ZONE` | Variable, optional | Defaults to `Europe/Zagreb`. |
 
@@ -29,7 +30,7 @@ GitHub Pages can only serve static files, so there is no server to check a login
 - "Keep me signed in" stores a key that cannot be exported, not the password.
 - Changing the secret starts a new archive. Old encrypted files stay in the git history under the old password.
 
-Interests, saved stories, answers and your streak stay in the browser. Move them with **Settings > Backup**.
+Interests, saved stories, answers and practice results stay in the browser. Move them with **Settings > Backup**.
 
 ## Run it locally
 
@@ -48,4 +49,7 @@ npm start
 
 - Feeds, tracked releases and keywords: `generator/sources.ts`
 - Topics and starting interests: `shared/model.ts`
-- Practice library: `content/practice/`. `npm test` runs every SQL and TypeScript solution. Without Claude, each track repeats after ten days.
+- Practice library: `content/practice/`. `npm test` runs every SQL and TypeScript solution.
+- Lessons: `content/lessons.ts`
+- How the daily plan is chosen: `shared/plan.ts`. Warm-up questions: `shared/warmup.ts`
+- Editor suggestions: `src/app/ui/completions.ts`

@@ -1,3 +1,5 @@
+import type { Lesson } from './skills.ts';
+
 /** Types and topic catalogue shared by the generator (Node) and the web app (Angular). */
 export type TopicId =
   | 'dotnet' | 'angular' | 'typescript' | 'node' | 'sql' | 'azure' | 'devops' | 'messaging'
@@ -99,6 +101,8 @@ export interface Day {
   practice: Exercise[];
   practiceBy: 'library' | 'claude';
   briefing?: Briefing;
+  /** Written by Claude for this day. */
+  lesson?: Lesson;
   stack: StackVersion[];
   failedSources: string[];
 }
